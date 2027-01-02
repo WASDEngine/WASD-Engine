@@ -37,6 +37,8 @@ export interface FakeAccount {
   signedIn: boolean
   /** The account token; another token stands for another account or a later sign-in. */
   token: string
+  /** The installation's id, without which the plugin reports no hardware. */
+  deviceId?: string
   /** Set once the sign-in's fiber stops; like the real provider, it then holds no session. */
   closed: boolean
   /** Called each time the plugin reads the sign-in. */
@@ -119,6 +121,10 @@ export async function compose(options: ComposeOptions = {}): Promise<Composition
     getPlatformSession() {
       account.read?.()
       return Promise.resolve(account.signedIn && !account.closed ? { origin: site.origin, token: account.token, userId: null } : null)
+    }
+
+    getDeviceIdentity() {
+      return Promise.resolve({ ...account.deviceId === undefined ? {} : { deviceId: account.deviceId }, osVersion: 'test 1.0' })
     }
   }
   await ctx.plugin(FakeAccountService)

@@ -1,11 +1,12 @@
 /**
  * The WASD Engine site's routes for agents' reports: `POST /api/v1/feedback` takes one feedback and
- * `POST /api/v1/tool-usage` the tool calls counted since the last report, or the game engines that agents can use on
- * this computer, each for the account WASD Engine is signed in to, with its token in `x-dsh-auth-token`. Requests never
- * follow redirects.
+ * `POST /api/v1/tool-usage` the tool calls counted since the last report, the game engines that agents can use on this
+ * computer, or its hardware, each for the account WASD Engine is signed in to, with its token in `x-dsh-auth-token`.
+ * Requests never follow redirects.
  * @module @deepseek-ai/dsh-agent-feedback/src/api
  */
 import { createHash } from 'node:crypto'
+import type { Hardware } from './hardware.ts'
 import type { FeedbackReport, SentFeedback, ToolUsageCount } from './types.ts'
 
 /** The site the app is signed in to, and the account token it issued. */
@@ -198,11 +199,33 @@ export class ReportsApi {
    * @param signal - cancellation.
    * @returns what became of the report, as for {@link sendUsage}.
    */
-  async sendEngines(signIn: string, engines: readonly string[], signal: AbortSignal): Promise<UsageOutcome> {
+  sendEngines(signIn: string, engines: readonly string[], signal: AbortSignal): Promise<UsageOutcome> {
+    return this.sendComputer(signIn, { engines: { platform: this.options.platform, installed: engines } }, signal)
+  }
+
+  /**
+   * Send the hardware of this computer, which the site keeps in place of what it knew of the computer before, except
+   * for what this report does not know. It goes in a report of its own, because a site from before it refuses it.
+   * @param signIn - the {@link signInOf} fingerprint of the sign-in to send it for.
+   * @param computer - the id that names this computer, which tells the account's computers apart.
+   * @param hardware - what is known of the hardware.
+   * @param signal - cancellation.
+   * @returns what became of the report, as for {@link sendUsage}.
+   */
+  sendHardware(signIn: string, computer: string, hardware: Hardware, signal: AbortSignal): Promise<UsageOutcome> {
+    const { cpu, gpus, memoryBytes, storageBytes, storageFreeBytes } = hardware
+    return this.sendComputer(signIn, { hardware: {
+      platform: this.options.platform, computer, cpu, gpus,
+      memory_bytes: memoryBytes, storage_bytes: storageBytes, storage_free_bytes: storageFreeBytes,
+    } }, signal)
+  }
+
+  /** Send what a report tells of this computer, which counts no calls, for a sign-in, as {@link sendUsage} does. */
+  private async sendComputer(signIn: string, report: object, signal: AbortSignal): Promise<UsageOutcome> {
     const access = await this.options.access()
     if (access === undefined) return 'kept'
     if (signInOf(access) !== signIn) return 'dropped'
-    return outcomeOf(await this.postUsage(access, { calls: [], engines: { platform: this.options.platform, installed: engines } }, signal))
+    return outcomeOf(await this.postUsage(access, { calls: [], ...report }, signal))
   }
 
   /**
