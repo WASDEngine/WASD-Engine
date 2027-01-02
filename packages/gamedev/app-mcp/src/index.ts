@@ -10,7 +10,7 @@
  * a `JsonLineWorker` on the first call. A `WorkerPool` keeps one such worker
  * per calling Session, which the Host's MCP client names in each call, as many as `processLimit` allows the
  * computer's memory and processors, and starts none while the computer has too little memory available
- * (`memoryShortage`). The setup host and tool helpers carry
+ * (`memoryShortage`), for which a `MemoryCheck` waits a while. The setup host and tool helpers carry
  * what the application servers share; `readShippedRuntime` reads a runtime inside a plugin package, and
  * `installRuntimeArchive` installs one that a plugin downloaded under its data folder, where `readInstalledRuntime`
  * finds it. `materializePayload` copies a shipped
@@ -62,9 +62,13 @@ export interface AppMcpConfig {
   workerCores: number
   /**
    * Bytes of memory that the computer must have available to start a worker. A start that finds less first stops the
-   * least recently used idle workers of other Sessions, then fails; 0 turns the check off.
+   * least recently used idle workers of other Sessions, then waits for `memoryWaitMs`; 0 turns the check off.
    */
   minAvailableMemoryBytes: number
+  /** Milliseconds that a start waits for `minAvailableMemoryBytes` to be available before it fails; 0 makes it fail at once. */
+  memoryWaitMs: number
+  /** Milliseconds between two checks of the memory available while a start waits for it. */
+  memoryRecheckMs: number
   /**
    * Milliseconds without a call after which a Session's worker stops and its state is lost; the Session's next calls
    * of tools that need none of that state run in a fresh worker, and the others fail without running until it is told.
@@ -86,13 +90,17 @@ export const AppMcpConfig: z<Partial<AppMcpConfig>, AppMcpConfig> = z.object({
   maxWorkers: z.natural().min(1).max(16).default(4),
   workerMemoryBytes: z.natural().default(8 * 1024 ** 3),
   workerCores: z.natural().default(4),
-  minAvailableMemoryBytes: z.natural().default(1024 ** 3),
+  minAvailableMemoryBytes: z.natural().default(512 * 1024 ** 2),
+  memoryWaitMs: z.natural().max(MAX_TIMER_DELAY_MS).default(60_000),
+  memoryRecheckMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(1000),
   workerIdleTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(1_800_000),
   workerReclaimIdleMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(120_000),
 })
 
 export { lowMemoryMessage, memoryShortage, nodeMachine, processLimit } from './machine.ts'
 export type { MachineResources, MemoryShortage, ProcessLimitOptions } from './machine.ts'
+export { MemoryCheck } from './memory-check.ts'
+export type { LastingShortage, MemoryCheckOptions } from './memory-check.ts'
 export { materializePayload } from './materialize.ts'
 export { listFolderFiles } from './folder-files.ts'
 export type { FolderFiles } from './folder-files.ts'

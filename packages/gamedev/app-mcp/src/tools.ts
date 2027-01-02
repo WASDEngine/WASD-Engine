@@ -102,6 +102,16 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GiB`
 }
 
+/**
+ * A duration for a message, in whole minutes, or in whole seconds below a minute.
+ * @param ms - duration in milliseconds.
+ * @returns the duration, at least one second, such as `10 minutes` or `45 seconds`.
+ */
+export function describeDuration(ms: number): string {
+  const [count, unit] = ms < 60_000 ? [Math.max(1, Math.round(ms / 1000)), 'second'] : [Math.round(ms / 60_000), 'minute']
+  return `${String(count)} ${unit}${count === 1 ? '' : 's'}`
+}
+
 const ExecuteReply = z.object({
   result: z.json(),
   output: z.string(),

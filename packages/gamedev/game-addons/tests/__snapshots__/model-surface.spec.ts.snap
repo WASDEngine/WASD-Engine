@@ -215,10 +215,11 @@ exports[`pins the declaration that a Session's agent reads > session declaration
         "type": "string",
       },
       "host": {
-        "description": "For search: only Godot or only Blender add-ons.",
+        "description": "For search: only Godot or only Blender add-ons; unreal gives the Blender ones, which games of Unreal Engine use.",
         "enum": [
           "godot",
           "blender",
+          "unreal",
         ],
         "type": "string",
       },
@@ -227,7 +228,7 @@ exports[`pins the declaration that a Session's agent reads > session declaration
         "type": "string",
       },
       "ids": {
-        "description": "For guide, api, and install: up to 12 add-on ids in place of id, which one call reads or installs together.",
+        "description": "For guide, api, and install: up to 24 add-on ids in place of id, which one call reads or installs together.",
         "items": {
           "type": "string",
         },
@@ -304,10 +305,11 @@ exports[`pins the declaration that connected agents read > connected declaration
         "type": "string",
       },
       "host": {
-        "description": "For search: only Godot or only Blender add-ons.",
+        "description": "For search: only Godot or only Blender add-ons; unreal gives the Blender ones, which games of Unreal Engine use.",
         "enum": [
           "godot",
           "blender",
+          "unreal",
         ],
         "type": "string",
       },
@@ -316,7 +318,7 @@ exports[`pins the declaration that connected agents read > connected declaration
         "type": "string",
       },
       "ids": {
-        "description": "For guide, api, and install: up to 12 add-on ids in place of id, which one call reads or installs together.",
+        "description": "For guide, api, and install: up to 24 add-on ids in place of id, which one call reads or installs together.",
         "items": {
           "type": "string",
         },

@@ -15,7 +15,7 @@ import { setGrid } from './picture.ts'
 import { MAKER } from './reserve.ts'
 import type { ImageAspectRatio, ImageFormat, ImageSize, PixelSize, Rgb, SentImage } from './types.ts'
 
-/** The image shapes the tool offers, width to height. */
+/** The image shapes that the models make, width to height. */
 export const IMAGE_ASPECT_RATIOS = [
   '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1',
 ] as const satisfies readonly ImageAspectRatio[]
@@ -52,7 +52,7 @@ export const MATCH_SENTENCE = 'The first image is another image of this set. Mat
   + 'and show a different subject.'
 
 /** The parameters that only a set takes. */
-const SET_PARAMETERS = ['folder', 'match_first', 'sheet', 'sheet_small', 'sheet_color'] as const
+const SET_PARAMETERS = ['match_first', 'sheet', 'sheet_small', 'sheet_color'] as const
 
 /** How the parameters that name files read to one surface's callers. */
 export interface ParameterTexts {
@@ -83,7 +83,7 @@ function parameterSchema(texts: ParameterTexts, maxItems: number) {
           path: { type: 'string', required: true, description: `${texts.itemPath} ${ends}` },
           prompt: { type: 'string', required: true, description: 'What this image shows.' },
           images: { type: 'array', items: { type: 'string' } },
-          aspect_ratio: { type: 'string', enum: IMAGE_ASPECT_RATIOS },
+          aspect_ratio: { type: 'string' },
           size: { type: 'string', enum: IMAGE_SIZES },
           transparent: { type: 'boolean' },
           width: { type: 'integer' },
@@ -115,9 +115,8 @@ function parameterSchema(texts: ParameterTexts, maxItems: number) {
     },
     aspect_ratio: {
       type: 'string',
-      enum: IMAGE_ASPECT_RATIOS,
-      description: 'Shape, width to height. Default: the shape closest to width and height when you pass them, else the shape of the first '
-        + 'image, or 1:1 without images.',
+      description: `Shape, width to height: ${IMAGE_ASPECT_RATIOS.join(', ')}; any other is made at the closest of these. Default: the shape closest to width and `
+        + 'height when you pass them, else the shape of the first image, or 1:1 without images.',
     },
     size: {
       type: 'string',
@@ -280,6 +279,21 @@ export function closestAspectRatio(width: number, height: number): ImageAspectRa
   return IMAGE_ASPECT_RATIOS.reduce((best, ratio) => distance(ratio) < distance(best) ? ratio : best)
 }
 
+/**
+ * The supported shape of an `aspect_ratio` argument: itself, or the closest to it.
+ * @param asked - the argument, such as `16:9`, `1.85:1`, or `1920x1080`.
+ * @param prefix - how a refusal names the argument's owner, such as `items[3].`, or empty for the call's own.
+ * @returns the shape that the image is made at.
+ * @throws ImageGenerationError with code `IMAGE_REFUSED` for text that is no shape.
+ */
+function askedAspectRatio(asked: string, prefix: string): ImageAspectRatio {
+  const [width, height] = (/^\s*(\d+(?:\.\d+)?)\s*[:x/×]\s*(\d+(?:\.\d+)?)\s*$/u.exec(asked)?.slice(1) ?? []).map(Number)
+  if (width === undefined || height === undefined || width === 0 || height === 0) {
+    return refuse(`${prefix}aspect_ratio must be a shape, width to height, such as 16:9, not ${JSON.stringify(asked)}.`)
+  }
+  return closestAspectRatio(width, height)
+}
+
 /** Width over height of a shape. */
 function ratioOf(ratio: ImageAspectRatio): number {
   const [across, down] = ratio.split(':').map(Number) as [number, number]
@@ -332,7 +346,7 @@ export function parseColor(value: string): Rgb | undefined {
 /** The settings that an item may set for itself and that the call sets for every item. */
 interface ItemSettings {
   readonly images?: readonly string[] | undefined
-  readonly aspect_ratio?: ImageAspectRatio | undefined
+  readonly aspect_ratio?: string | undefined
   readonly size?: ImageSize | undefined
   readonly transparent?: boolean | undefined
   readonly width?: number | undefined
@@ -441,7 +455,8 @@ function requestedItems(args: ImageArgs, maxItems: number): { readonly form: 'se
   if (args.items === undefined) {
     const setOnly = SET_PARAMETERS.filter(name => args[name] !== undefined)
     if (setOnly.length > 0) refuse(`${setOnly.join(', ')} ${setOnly.length === 1 ? 'goes' : 'go'} with items, not with prompt and path.`)
-    return { form: 'single', items: [{ path: args.path ?? '', prompt: args.prompt ?? '' }] }
+    const { folder, path = '', prompt = '' } = args
+    return { form: 'single', items: [{ path: folder === undefined || isAbsolute(path) ? path : join(folder, path), prompt }] }
   }
   if (args.items.length < 1 || args.items.length > maxItems) refuse(`items must hold 1 to ${String(maxItems)} images; it holds ${String(args.items.length)}.`)
   return { form: 'set', items: args.items }
@@ -595,6 +610,8 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
   checkSettings(args, '')
   for (const [index, item] of form === 'set' ? requested.entries() : []) checkSettings(item, `items[${String(index)}].`)
   const settings = requested.map((item, index) => itemSettings(args, item, index, form, matchFirst))
+  const asked = args.aspect_ratio === undefined ? undefined : askedAspectRatio(args.aspect_ratio, '')
+  const itemsAsked = requested.map(({ aspect_ratio: own }, index) => own === undefined ? asked : askedAspectRatio(own, `items[${String(index)}].`))
   const small = args.sheet_small
   if (small !== undefined && (small < SMALL_RANGE[0] || small > SMALL_RANGE[1])) {
     refuse(`sheet_small must be an integer from ${String(SMALL_RANGE[0])} to ${String(SMALL_RANGE[1])}.`)
@@ -604,7 +621,7 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
   const sheetNamed = args.sheet === undefined ? undefined : sheetFile(args.sheet)
 
   // Paths: the folder, then each item's file, absolute.
-  const folder = args.folder === undefined ? undefined : await host.file(args.folder, exec)
+  const folder = form === 'single' || args.folder === undefined ? undefined : await host.file(args.folder, exec)
   const paths: string[] = []
   for (const item of requested) {
     paths.push(folder === undefined || isAbsolute(item.path) ? await host.file(item.path, exec) : join(folder, item.path))
@@ -679,7 +696,7 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
     }
     const itemOwn: ItemSettings = form === 'set' ? item : {}
     const first = images[0] === undefined ? undefined : sent.get(images[0])
-    const aspectRatio = itemOwn.aspect_ratio ?? args.aspect_ratio
+    const aspectRatio = itemsAsked[index]
       ?? (setting.frame !== undefined ? closestAspectRatio(setting.frame.width, setting.frame.height) : undefined)
       ?? (matchFirst && index > 0 ? items[0]?.aspectRatio : undefined)
       ?? (first === undefined ? '1:1' : closestAspectRatio(first.width, first.height))

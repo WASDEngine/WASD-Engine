@@ -178,7 +178,7 @@ describe('arguments', () => {
     expect(schema.safeParse({ models: [{ ...one, replace: 'yes' }] }).success).toBe(false)
   })
 
-  it('takes paths that end in the right extension, in any letter case, and never the contents of a file', () => {
+  it('takes paths that end in the right extension, in any letter case, and the contents of a file only as script', () => {
     const { schema } = harness()
     const valid = (fields: Record<string, unknown>, top: Record<string, unknown> = {}): boolean =>
       schema.safeParse({ models: [{ script: '/g/rat.py', glb: '/g/rat.glb', ...fields }], ...top }).success
@@ -186,7 +186,10 @@ describe('arguments', () => {
     // The server makes a relative path absolute before the tool gets it.
     expect(valid({ script: 'rat.py', glb: 'models/rat.glb' }, { sheet: 'sheet.png' })).toBe(true)
     expect(valid({ script: '/g/rat.txt' })).toBe(false)
-    expect(valid({ script: 'from wasd_model import *\nbox(name)  # rat.py' })).toBe(false)
+    expect(valid({ script: `/g/${'x'.repeat(5000)}.py` })).toBe(false)
+    expect(valid({ script: `from wasd_model import *\n${'box("Crate")\n'.repeat(500)}` })).toBe(true)
+    expect(valid({ script: '\n'.repeat(262_145) })).toBe(false)
+    expect(valid({ glb: '/g/rat\n.glb' })).toBe(false)
     expect(valid({ glb: '/g/rat.gltf' })).toBe(false)
     expect(valid({ blend: '/g/rat.blend1' })).toBe(false)
     expect(valid({}, { sheet: '/g/sheet.jpg' })).toBe(false)
@@ -234,6 +237,73 @@ describe('arguments', () => {
     const old = join(models, 'old.glb')
     await expect(run({ models: [rat], sheet_with: [old] })).rejects.toThrow('sheet_with adds models to the sheet: set sheet too.')
     await expect(run({ models: [rat, { ...rat, glb: join(models, 'RAT.glb') }] })).rejects.toThrow('Two models have the same .glb path')
+    expect(calls).toEqual([])
+  })
+})
+
+describe('scripts given as code', () => {
+  const CODE = 'from wasd_model import *\nbox("Crate", (1, 1, 1))'
+  /** What the result says after the files of the saved scripts. */
+  const EDIT = ': to change a model, edit its file there and pass the file\'s path as script.'
+
+  it('saves the code in the game project\'s source folder and builds the model from there, as from a script of its own', async () => {
+    await writeFile(join(root, 'game', 'project.godot'), 'config_version=5\n')
+    const { calls, run } = harness()
+    const result = await run({ models: [await model('rat'), { script: CODE, glb: join(models, 'Crate.glb') }] })
+    const file = join(root, 'game', 'assets', 'blend', 'Crate.py')
+    expect(result.isError).toBeUndefined()
+    expect(result.text).toContain(`The code given as script is saved in ${file}${EDIT}`)
+    expect(calls[0]!.specs).toMatchObject([
+      { script: join(source, 'rat.py') }, { script: file, glb: join(models, 'Crate.glb'), blend: join(root, 'game', 'assets', 'blend', 'Crate.blend') },
+    ])
+    expect(await readFile(file, 'utf8')).toMatch(new RegExp(`^${CODE.replace(/[()*]/gu, '\\$&')}\\n# build_models saved this script for \\.\\./models/props/Crate\\.glb, sha256 [0-9a-f]{64}\\n$`, 'u'))
+    expect(await readFile(join(root, 'game', 'assets', 'blend', '.gdignore'), 'utf8')).toBe('')
+    // The script lies in the game, so no copy of it is made.
+    expect(result.text).not.toContain('The game keeps copies')
+  })
+
+  it('saves the code beside a .glb outside any Godot project, and names the file also when the script fails', async () => {
+    const { run } = harness(raised('bad radius'))
+    const glb = join(root, 'unreal', 'Crate.glb')
+    const result = await run({ models: [{ script: CODE, glb }] })
+    expect(result.isError).toBe(true)
+    expect(result.text).toContain(`The code given as script is saved in ${join(root, 'unreal', 'Crate.py')}${EDIT}`)
+    expect(await readdir(join(root, 'unreal'))).toEqual(['Crate.py'])
+  })
+
+  it('replaces the code that it saved for the model, and no script that changed since or is another model\'s', async () => {
+    await writeFile(join(root, 'game', 'project.godot'), 'config_version=5\n')
+    const { calls, run } = harness()
+    const file = join(root, 'game', 'assets', 'blend', 'Crate.py')
+    const crate = (code: string, glb = join(models, 'Crate.glb')) => ({ models: [{ script: code, glb }] })
+    const refusal = `The script of Crate.glb is code, and ${file} exists with another script that build_models does not replace: `
+      + 'put the code there yourself and pass its path as script, or give the .glb another name.'
+    await run(crate(CODE))
+    await run(crate(`${CODE}\nbevel(0.1)`))
+    const saved = await readFile(file, 'utf8')
+    expect(saved).toContain('bevel(0.1)\n# build_models saved')
+    // The same code again keeps the file as it is.
+    await run(crate(`${CODE}\nbevel(0.1)\n\n`))
+    expect(await readFile(file, 'utf8')).toBe(saved)
+    await expect(run(crate(CODE, join(root, 'game', 'walls', 'Crate.glb')))).rejects.toThrow(refusal)
+    await writeFile(file, saved.replace('0.1', '0.2'))
+    await expect(run(crate(CODE))).rejects.toThrow(refusal)
+    // A file with the code that an agent wrote itself counts as the script.
+    await writeFile(file, CODE)
+    await run(crate(CODE))
+    expect(await readFile(file, 'utf8')).toBe(CODE)
+    expect(calls).toHaveLength(4)
+  })
+
+  it('saves nothing for a call that it refuses', async () => {
+    await writeFile(join(root, 'game', 'project.godot'), 'config_version=5\n')
+    const { calls, run } = harness()
+    const walls = join(root, 'game', 'walls', 'Crate.glb')
+    await expect(run({ models: [{ script: CODE, glb: join(models, 'Crate.glb') }, { script: CODE, glb: walls, blend: join(source, 'wall.blend') }] }))
+      .rejects.toThrow(`The code of two models would be saved to ${join(root, 'game', 'assets', 'blend', 'Crate.py')}: give ${walls} another file name.`)
+    await expect(run({ models: [{ script: CODE, glb: join(models, 'Crate.glb') }, { script: join(source, 'gone.py'), glb: join(models, 'gone.glb') }] }))
+      .rejects.toThrow('These scripts do not exist: ')
+    expect(await readdir(join(root, 'game', 'assets', 'blend'))).toEqual(['props'])
     expect(calls).toEqual([])
   })
 })
@@ -1056,7 +1126,7 @@ describe('through the script runs', () => {
     const options: BlenderServerOptions = {
       dataRoot, backend: 'auto', bpyVersion: '5.2.3', runtimeVersion: '5.2.3-wasd.1', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000,
       requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0,
-      workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 120_000, addonStore: '', maxScripts,
+      workerCores: 0, minAvailableMemoryBytes: 0, memoryWaitMs: 0, memoryRecheckMs: 1000, workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 120_000, addonStore: '', maxScripts,
       scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 1024 * 1024, executePreviewEdge: 512,
       executePreviewMaxEdge: 768, ...OPTIONS,
     }

@@ -235,6 +235,21 @@ describe('GameMcpServer', () => {
     expect(text(unknown)).toContain('no game tool named "nope"')
     expect((await client.callTool({ name: 'call_game_tool', arguments: {} })).isError).toBe(true)
     expect((await client.callTool({ name: 'call_game_tool', arguments: { name: 'alpha_echo', arguments: 'x' } })).isError).toBe(true)
+    expect((await client.callTool({ name: 'call_game_tool', arguments: { name: 'alpha_echo', arguments: '["x"]' } })).isError).toBe(true)
+  }, TIMEOUT)
+
+  it.each([
+    ['as JSON text', { arguments: '{"text":"hi"}' }],
+    ['beside the tool\'s name', { text: 'hi' }],
+    ['under args', { args: { text: 'hi' } }],
+    ['under input, as JSON text', { input: '{"text":"hi"}' }],
+    ['under parameters', { parameters: { text: 'hi' } }],
+    ['under params', { params: { text: 'hi' } }],
+  ])('passes on the arguments that an agent gives call_game_tool %s', async (_where, given) => {
+    const { server, view } = await start()
+    ctx.effect(() => server.provide(alpha))
+    const client = await connect(view.url as string, (await readFile(join(root, 'data', 'token'), 'utf8')).trim())
+    expect(text(await client.callTool({ name: 'call_game_tool', arguments: { name: 'alpha_echo', ...given } }))).toBe('echo: hi')
   }, TIMEOUT)
 
   it('answers an agent that connects while the plugins load once the composition has loaded them, so the instructions name every provider', async () => {

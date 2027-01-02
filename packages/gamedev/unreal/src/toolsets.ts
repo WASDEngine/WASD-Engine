@@ -173,12 +173,15 @@ export class ToolCatalog {
   /**
    * Describe tools in full.
    * @param names - the tools, by full name or by group and name, such as `LevelToolset.LoadLevel`.
-   * @returns their descriptions, parameters, and results.
-   * @throws {UnrealError} `UNREAL_ARGUMENT` for a name that no tool or more than one has.
+   * @returns their descriptions, parameters, and results, with a line for each name that no tool or more than one has.
+   * @throws {UnrealError} `UNREAL_ARGUMENT` when that is so of every name.
    */
   describe(names: readonly string[]): string {
-    return names.map((name) => {
-      const tool = this.find(name)
+    const named = names.map(name => this.lookUp(name))
+    const unknown = named.filter(tool => typeof tool === 'string')
+    if (unknown.length === named.length) throw argumentError(unknown.join('\n'))
+    return named.map((tool) => {
+      if (typeof tool === 'string') return tool
       const result = resultOf(tool)
       return [
         tool.name,
@@ -196,13 +199,37 @@ export class ToolCatalog {
    * @throws {UnrealError} `UNREAL_ARGUMENT` whose message names the tools that come close.
    */
   find(name: string): EditorTool {
+    const tool = this.lookUp(name)
+    if (typeof tool === 'string') throw argumentError(tool)
+    return tool
+  }
+
+  /** The one tool that a name means, or a sentence that says that there is none or several, with the tools that come close. */
+  private lookUp(name: string): EditorTool | string {
     const named = this.tools.filter(tool => tool.name === name || (name.includes('.') && tool.name.endsWith(`.${name}`)))
     const [only] = named
     if (only !== undefined && named.length === 1) return only
-    const close = (named.length > 0 ? named : this.index.search(shortName(name))).slice(0, SUGGESTIONS).map(tool => tool.name)
-    const problem = named.length > 0 ? `${named.length} tools are named ${name}` : `The editor has no tool ${JSON.stringify(name)}`
-    throw argumentError(`${problem}. ${close.length === 0 ? 'Search with unreal_tools.' : `Did you mean ${close.join(', ')}?`}`)
+    if (named.length > 0) return `${named.length} tools are named ${name}. Did you mean ${namesOf(named)}?`
+    const group = this.toolsets.find(toolset => toolset.name === name)
+      ?? this.toolsets.find(toolset => shortName(toolset.name) === shortName(name))
+    if (group !== undefined) {
+      const more = group.tools.length - SUGGESTIONS
+      return `${name} is a group and no tool. Its tools are ${namesOf(group.tools)}${more > 0 ? `, and ${more} more, which unreal_tools lists for search ${shortName(group.name)}` : ''}.`
+    }
+    const close = this.similar(shortName(name))
+    return `The editor has no tool ${JSON.stringify(name)}. ${close.length === 0 ? 'Search with unreal_tools.' : `Did you mean ${namesOf(close)}?`}`
   }
+
+  /** The tools whose names hold a tool's name, or else most of the words that it is made of, such as Set, Pin, and Value. */
+  private similar(name: string): readonly EditorTool[] {
+    const found = this.index.search(name)
+    return found.length > 0 ? found : this.closeTo(name.replace(/(?<=[a-z\d])(?=[A-Z])/gu, ' '), [])
+  }
+}
+
+/** The names of the first of some tools. */
+function namesOf(tools: readonly EditorTool[]): string {
+  return tools.slice(0, SUGGESTIONS).map(tool => tool.name).join(', ')
 }
 
 /** A tool in a search's result: its parameters and the first sentence about it. */

@@ -5,14 +5,14 @@
  */
 import { Buffer } from 'node:buffer'
 import { resolve } from 'node:path'
-import { ATTACHED_IMAGE_SCHEMA } from '@deepseek-ai/dsh-game-mcp/kit'
+import { ATTACHED_IMAGE_SCHEMA, clamp } from '@deepseek-ai/dsh-game-mcp/kit'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
-import type { UnrealEditor } from './editor.ts'
+import { ownFunction, type UnrealEditor } from './editor.ts'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
-import { runGamePython, runningGame } from './game.ts'
-import { agentOf, notRun, PROJECT, textBlock, type UnrealHost } from './game-tools.ts'
+import { playedGame, runGamePython, STARTS, unrealGame, type PlayedGame } from './game.ts'
+import { agentOf, describeStart, notRun, PROJECT, textBlock, type UnrealHost } from './game-tools.ts'
 import { attachImage, imageBlocks, type AttachedImage, type KeepPicture, type PictureSurface } from './pictures.ts'
 import { SET_IN_GAME } from './play.ts'
 import { clip, formatGameIssues, formatIssues, GAME_ISSUES_SCHEMA, ISSUES_SCHEMA, issuesOf, takeIssues } from './report.ts'
@@ -257,10 +257,37 @@ const SAVED_SCHEMA = {
   },
 } as const
 
+/** The names besides `args` that calls of other tools give a tool's arguments. */
+const ARGS_NAMES: readonly string[] = ['arguments', 'params', 'parameters', 'input']
+
+/** One call of an edit as the tool takes it, with any other field that it holds. */
+interface EditCall {
+  readonly tool: string
+  readonly args?: { readonly [name: string]: JsonValue }
+  readonly [field: string]: JsonValue | undefined
+}
+
+/**
+ * The arguments that a call of an edit gives its tool, also under one of {@link ARGS_NAMES}.
+ * @param call - the call.
+ * @param name - what a refusal calls it, such as `calls[0]`.
+ * @returns the arguments; none for a call that gives none.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for any other field, before the edit changes anything.
+ */
+function callInput({ tool: _tool, args, ...others }: EditCall, name: string): { readonly [name: string]: JsonValue } {
+  const [field, ...more] = Object.keys(others)
+  if (field === undefined) return args ?? {}
+  const input = others[field]
+  if (args !== undefined || more.length > 0 || !ARGS_NAMES.includes(field) || typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw argumentError(`${name} takes tool and args, an object with the tool's arguments, and no ${field}.`)
+  }
+  return input
+}
+
 /** Run {@link SAVE_SCRIPT} with the arguments of its function, as Python writes them. */
 async function runSave(editor: UnrealEditor, args: string, signal: AbortSignal): Promise<JsonValue> {
   // Saving changes no actor, so the editor need not look for actors that it changed.
-  const { value, error } = await editor.python(`${SAVE_SCRIPT}_wasd_save(${args})`, signal, { levelChanges: false })
+  const { value, error } = await editor.python(`${ownFunction(SAVE_SCRIPT, '_wasd_save')}_wasd_save(${args})`, signal, { levelChanges: false })
   if (error !== undefined) throw new UnrealError(`The editor could not save the changes:\n${error}`, UNREAL_ERROR.editor)
   return value
 }
@@ -453,8 +480,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
         render: (_args, value) => textBlock(value.text),
       },
       async execute(args, exec) {
-        const { limit = SEARCH_RESULTS.fallback } = args
-        if (!(limit >= 1 && limit <= SEARCH_RESULTS.max)) throw argumentError(`limit must be from 1 to ${SEARCH_RESULTS.max}.`)
+        const limit = clamp(args.limit ?? SEARCH_RESULTS.fallback, 1, SEARCH_RESULTS.max)
         const project = await host.project(agentOf(exec), args.project, exec.signal)
         return await host.editors.use(project.file, exec.signal, async (editor) => {
           const catalog = await catalogOf(editor, exec.signal)
@@ -476,9 +502,10 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
         calls: {
           type: 'array',
           required: true,
+          // Open, because callInput takes the names that other tools have for args.
           items: {
             type: 'object',
-            additionalProperties: false,
+            additionalProperties: true,
             properties: {
               tool: { type: 'string', required: true, description: 'Tool name, such as LevelToolset.LoadLevel.' },
               args: { type: 'object', additionalProperties: true, description: 'Its arguments, such as {"levelPath": "/Game/Maps/Level1"}.' },
@@ -528,12 +555,13 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
       async execute(args, exec) {
         const { calls } = args
         if (calls.length === 0 || calls.length > MAX_CALLS) throw argumentError(`calls needs 1 to ${MAX_CALLS} calls.`)
+        const inputs = calls.map((call, index) => callInput(call, `calls[${index}]`))
         const project = await host.project(agentOf(exec), args.project, exec.signal)
         const keep = await surface.pictures(exec)
         return await host.editors.use(project.file, exec.signal, async (editor) => {
           const catalog = await catalogOf(editor, exec.signal)
           // A wrong name fails before the first call changes anything.
-          const named = calls.map(call => ({ tool: catalog.find(call.tool).name, input: call.args ?? {} }))
+          const named = calls.map((call, index) => ({ tool: catalog.find(call.tool).name, input: inputs[index] ?? {} }))
           const results: { tool: string; result?: string; error?: string }[] = []
           const images: AttachedImage[] = []
           // A failure other than a call's, such as a picture that cannot be kept, is thrown once what ran is saved.
@@ -585,6 +613,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
           type: 'object',
           additionalProperties: false,
           properties: {
+            started: { type: 'string', enum: STARTS, description: 'game: why the call started it; absent when it ran.' },
             value: { type: 'string', description: 'The last expression\'s value, as JSON.' },
             printed: { type: 'array', required: true, items: { type: 'string' } },
             error: { type: 'string', description: 'The exception that ended the code.' },
@@ -593,7 +622,7 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
           },
         },
         render: (args, value) => textBlock(
-          [...value.printed, describeOutcome(value)].join('\n'),
+          [...describeStart(value.started, []), ...value.printed, describeOutcome(value)].join('\n'),
           describeSaved(value),
           args.where === 'game' ? formatGameIssues(value) : formatIssues(value.issues, 'The editor'),
         ),
@@ -610,8 +639,12 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
         })
         if (args.where === 'game') {
           const session = host.runs.session(agent)
-          const reply = await runGamePython(runningGame(session), args.code, GAME_SCRIPT_MS, exec.signal)
-          return { ...describe(reply), ...NOTHING_SAVED, ...takeIssues(session) }
+          const current = unrealGame(session)
+          const { run, started }: Pick<PlayedGame, 'run' | 'started'> = current?.connected === true
+            ? { run: current }
+            : await playedGame(host.runs, agent, await host.project(agent, args.project, exec.signal), false, exec.signal)
+          const reply = await runGamePython(run, args.code, GAME_SCRIPT_MS, exec.signal)
+          return { ...started === undefined ? {} : { started }, ...describe(reply), ...NOTHING_SAVED, ...takeIssues(session) }
         }
         const project = await host.project(agent, args.project, exec.signal)
         return await host.editors.use(project.file, exec.signal, async (editor) => {

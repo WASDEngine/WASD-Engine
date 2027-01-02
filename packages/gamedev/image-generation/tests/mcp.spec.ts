@@ -73,7 +73,7 @@ describe('the image tool over WASD Engine\'s MCP server', () => {
     const properties = tool?.inputSchema.properties ?? {}
     expect(JSON.stringify(properties.path)).toContain('For a single image: absolute path of the file to write')
     expect(JSON.stringify(properties.images)).toContain('Absolute paths of existing images, or of a folder')
-    expect(JSON.stringify(properties.folder)).toContain('Absolute path of the folder that the items\' paths are relative to.')
+    expect(JSON.stringify(properties.folder)).toContain('Absolute path of the folder that the paths are relative to.')
     expect(JSON.stringify(properties.sheet)).toContain('Absolute path of a new .jpg file for the picture of the set')
     expect(JSON.stringify(properties.items)).toContain('File to write, relative to folder, or absolute without it.')
     expect(JSON.stringify(properties.items)).toContain('The images of a set, at most 48: each with path and prompt')

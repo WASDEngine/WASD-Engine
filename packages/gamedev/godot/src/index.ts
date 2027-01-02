@@ -155,7 +155,10 @@ export interface Config {
   processOutputBytes: number
   /** Log entries kept per run. */
   maxLogEntries: number
-  /** Most games that may run at once across Sessions on any computer, each counted until its process ended. */
+  /**
+   * Most games that may run at once across Sessions on any computer, each counted until its process ended; a game of
+   * another engine may count as several, as its plugin says.
+   */
   maxRuns: number
   /**
    * Bytes of the computer's physical memory for each game: at most the computer's memory divided by this, rounded to
@@ -169,12 +172,13 @@ export interface Config {
   runCores: number
   /**
    * Milliseconds that a game an agent started must go unused, shown in no Game tab and serving no request, before a
-   * start that finds every run slot taken stops it; 0 makes such a start wait or fail instead.
+   * start that finds the run limit reached, or work that finds too little memory available, stops it; 0 makes them wait
+   * or fail instead.
    */
   idleRunStopMs: number
   /**
-   * Milliseconds that a game start of an agent waits for a run slot while the games of other Sessions use every slot,
-   * before it fails; 0 makes it fail at once, as a Game tab start always does.
+   * Milliseconds that a game start of an agent waits for its turn to run while the games of other Sessions reach the run
+   * limit, before it fails; 0 makes it fail at once, as a Game tab start always does.
    */
   runSlotWaitMs: number
   /** Most script checks and exports that run at once; later ones wait for one to end. */
@@ -360,17 +364,17 @@ export default class GodotController extends TypertRemoteService {
     stopGraceMs: z.number().step(1).min(1).max(MAX_TIMER_MS).default(3000),
     processOutputBytes: z.number().step(1).min(1024).default(1024 * 1024),
     maxLogEntries: z.number().step(1).min(1).default(5000),
-    maxRuns: z.number().step(1).min(1).default(4),
-    runMemoryBytes: z.number().step(1).min(0).default(8 * 1024 ** 3),
-    runCores: z.number().step(1).min(0).default(4),
+    maxRuns: z.number().step(1).min(1).default(8),
+    runMemoryBytes: z.number().step(1).min(0).default(4 * 1024 ** 3),
+    runCores: z.number().step(1).min(0).default(2),
     idleRunStopMs: z.number().step(1).min(0).max(MAX_TIMER_MS).default(60_000),
-    runSlotWaitMs: z.number().step(1).min(0).max(MAX_TIMER_MS).default(120_000),
+    runSlotWaitMs: z.number().step(1).min(0).max(MAX_TIMER_MS).default(600_000),
     maxHeadlessProcesses: z.number().step(1).min(1).default(2),
     maxScripts: z.number().step(1).min(1).default(4),
     scriptMemoryBytes: z.number().step(1).min(0).default(2 * 1024 ** 3),
     scriptCores: z.number().step(1).min(0).default(2),
     keptScriptResults: z.number().step(1).min(1).default(20),
-    minAvailableMemoryBytes: z.number().step(1).min(0).default(1024 ** 3),
+    minAvailableMemoryBytes: z.number().step(1).min(0).default(512 * 1024 ** 2),
     memoryWaitMs: z.number().step(1).min(0).max(MAX_TIMER_MS).default(60_000),
     memoryRecheckMs: z.number().step(1).min(1).max(MAX_TIMER_MS).default(1000),
     hiddenFps: z.number().step(1).min(0).max(60).default(10),
@@ -420,6 +424,8 @@ export default class GodotController extends TypertRemoteService {
   private readonly machine: MachineResources = nodeMachine()
   private readonly imports = new ProjectImports()
   private readonly sessions: GodotSessions
+  /** When a Godot process without a game last gave up waiting for memory, in milliseconds since the epoch. */
+  private memoryGaveUpAt = Number.NEGATIVE_INFINITY
   private readonly playtests = new AgentPlaytests()
   /** Slots of the Godot processes that run without a game: script checks and exports. */
   private readonly headless: ProcessSlots
@@ -1478,7 +1484,7 @@ export default class GodotController extends TypertRemoteService {
     const pending = await provider.project(path, caller)
     using start = await this.playtests.begin(pending?.dir ?? path, caller, startedBy, pending?.name)
     const { signal } = start
-    const { project, scene, size, launch, stream, startTimeoutMs, stopGraceMs } = await provider.open(agent, request, signal)
+    const { project, scene, size, launch, stream, runSlots, startTimeoutMs, stopGraceMs } = await provider.open(agent, request, signal)
     signal.throwIfAborted()
     return await this.launch(session, {
       startedBy,
@@ -1496,15 +1502,16 @@ export default class GodotController extends TypertRemoteService {
       ...stream === undefined ? {} : { stream },
       startTimeoutMs,
       stopGraceMs,
-    }, start)
+    }, start, runSlots)
   }
 
   /**
-   * Replace the Session's run with a new one. A start by an agent waits for a run slot and for memory.
+   * Replace the Session's run with a new one. A start by an agent waits for run slots and for memory.
    * @param session - the Session's state.
    * @param game - what starts; the configuration fills in the limits that every run has, and the stream's settings that
    *   the game names none of.
    * @param start - this start, which the run takes over once it launched.
+   * @param runSlots - run slots that the game takes.
    * @returns the new run, launched.
    */
   private async launch(
@@ -1512,6 +1519,7 @@ export default class GodotController extends TypertRemoteService {
     game: Omit<GodotRunSpec, 'aceMusic' | 'runId' | 'hostPid' | 'importTimeoutMs' | 'requestTimeoutMs' | 'busyTimeoutMs' | 'outputBytes' | 'maxLogEntries' | 'stream' | 'hidden'>
       & Pick<GameEngineGame, 'stream'>,
     start: GameStart,
+    runSlots = 1,
   ): Promise<GodotRun> {
     const { signal } = start
     const { config } = this
@@ -1538,7 +1546,7 @@ export default class GodotController extends TypertRemoteService {
       sequence: this.sequence,
       imports: this.imports,
       warn: (message) => { this.ctx.logger.warn(message) },
-    })), wait)
+    })), wait, runSlots)
   }
 
   private async check(agent: Agent, request: CheckRequest, signal: AbortSignal): Promise<CheckReport> {
@@ -1607,19 +1615,28 @@ export default class GodotController extends TypertRemoteService {
   }
 
   /**
-   * Wait until the computer has `minAvailableMemoryBytes` available, checking every `memoryRecheckMs`.
+   * Wait until the computer has `minAvailableMemoryBytes` available, checking every `memoryRecheckMs`, and stop games of
+   * agents meanwhile that have gone unused for `idleRunStopMs`.
    * @param what - what waits to start, as the error names it.
    * @param signal - cancellation.
+   * @param askedAt - when the start was asked for, in milliseconds since the epoch; it does not wait after another start
+   *   that gave up since then.
    * @throws {LowMemoryError} naming `what` when memory is still short after `memoryWaitMs`.
    */
-  private async awaitMemory(what: string, signal: AbortSignal): Promise<void> {
+  private async awaitMemory(what: string, signal: AbortSignal, askedAt = Date.now()): Promise<void> {
     const began = Date.now()
+    const waitMs = askedAt < this.memoryGaveUpAt ? 0 : this.config.memoryWaitMs
     for (;;) {
       const shortage = this.memoryShortage()
       if (shortage === undefined) return
+      if (await this.sessions.freeMemory(shortage)) continue
+      if (waitMs === 0) throw new LowMemoryError(what, shortage)
       const waited = Date.now() - began
-      if (waited >= this.config.memoryWaitMs) throw new LowMemoryError(what, shortage, waited)
-      await delay(Math.min(this.config.memoryRecheckMs, this.config.memoryWaitMs - waited), signal)
+      if (waited >= waitMs) {
+        this.memoryGaveUpAt = Date.now()
+        throw new LowMemoryError(what, shortage, waited)
+      }
+      await delay(Math.min(this.config.memoryRecheckMs, waitMs - waited), signal)
     }
   }
 
@@ -1716,8 +1733,9 @@ export default class GodotController extends TypertRemoteService {
    * @returns the turns.
    */
   private scriptTurns(projectDir: string, alone: boolean): ScriptRunTurns {
+    const askedAt = Date.now()
     const start = <T>(task: () => Promise<T>, signal: AbortSignal): Promise<T> => this.imports.shared(projectDir, async () => {
-      await this.awaitMemory('a Godot script', signal)
+      await this.awaitMemory('a Godot script', signal, askedAt)
       return await task()
     }, signal)
     if (!alone) return { parallel: this.scriptSlots.limit, turn: (task, signal) => this.scriptSlots.run(signal, () => start(task, signal)) }

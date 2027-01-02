@@ -71,7 +71,7 @@
 # app-mcp's 8 GiB and 4 logical processors for every application: measured with WASD Engine's own build of Blender, a
 # Blender worker holds 0.3 to 0.5 GiB while it builds and previews a small scene and 2 to 4 GiB with a scene of a
 # million faces or a Cycles render, on one logical processor apart from renders. Each start still needs
-# `minAvailableMemoryBytes` available, which turns a start away on a computer that is short of memory.
+# `minAvailableMemoryBytes` available, waits up to `memoryWaitMs` for it, and fails on a computer that stays short of it.
 - insert:
     - id: ambientcg
       name: '@deepseek-ai/dsh-ambientcg'

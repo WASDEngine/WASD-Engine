@@ -219,6 +219,43 @@ posix('godot_play', () => {
     ])
   })
 
+  it('runs further code and waits of a step in the order given, labels a shot of true, and leaves out fields that no step has', async () => {
+    const answer = (value: number): object => ({ value, valueType: 'int' })
+    const c = await started({ game: { game: { code: { first: answer(1), second: answer(2), third: answer(3) } } } })
+    const before = (await stepRequests(c)).length
+    const result = await callTool(c, 'godot_play', {
+      steps: [
+        { 'wait': 0.01, 'code ': 'first', 'code2': 'second', 'code_note': 'reads the score', 'wait_after': 0.02, 'code_after': 'third', 'shot': true },
+        { code: 'first', label: 'menu', shot: true, save: 'shots/main menu.PNG', restart: true },
+        { code: 'first', shot: false, save: '' },
+        { wait: 0, shot: '', code: 'first' },
+      ],
+    })
+    expect(text(result).split('\n').slice(1, 9)).toEqual([
+      '1. Waited 0.01 s.',
+      '   Then code: int: 1.',
+      '   Then code: int: 2. Waited 0.02 s.',
+      '   Then code: int: 3. Shot 1 "step 1".',
+      `2. code: int: 1. Shot 2 "menu", saved to ${join(c.project, '.wasdengine', 'screenshots', 'main_menu.png')}.`,
+      '3. code: int: 1.',
+      '4. code: int: 1.',
+      'Left out, since no step has such a field: "code_note", "restart".',
+    ])
+    expect(value(result)).toMatchObject({ stepCount: 4, leftOut: ['code_note', 'restart'] })
+    expect((await stepRequests(c)).slice(before).filter(request => request.type !== 'wait' || request.seconds !== undefined).map(request => request.code ?? request.type))
+      .toEqual(['wait', 'first', 'second', 'wait', 'third', 'screenshot', 'first', 'screenshot', 'first', 'first'])
+  })
+
+  it('gives steps that plan to wait or measure for long the time that they need', async () => {
+    const c = await started({ game: { game: { code: { bad: { error: 'the code failed' } } } } })
+    const limits: JsonValue[] = []
+    for (const step of [{ wait: 10 }, { wait: 100, measure: 20 }, { events: [{ key: 'W', wait: 90 }, { wait: 40 }] }, { wait: 5000 }]) {
+      const result = await callTool(c, 'godot_play', { steps: [{ code: 'bad' }, step] })
+      limits.push(value(result).timeoutSeconds as JsonValue)
+    }
+    expect(limits).toEqual([120, 180, 190, 600])
+  })
+
   it('says that the rest of a step did not run when one of its actions fails', async () => {
     const c = await started({ game: { game: { locate: { Play: { found: false, reason: 'no_match', buttons: [] } } } } })
     const failed = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }, { click: 'Play', code: 'return 2' }, { wait: 0 }] })
@@ -585,15 +622,17 @@ posix('godot_play', () => {
     expect(result.content.at(-1)).toMatchObject({ type: 'image', attachment: { mediaType: 'image/jpeg' } })
   })
 
-  it('fails when the game ends as it starts, and waits for a game that is starting', async () => {
+  it('runs no step when the game quits as it starts, and waits for a game that is starting', async () => {
     const c = await started()
     await configureFake(c.project, { game: { selfExitAfterMs: 100 } })
-    const ended = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }], restart: true })
-    expect(ended.isError).toBe(true)
-    expect(text(ended).split('\n').slice(0, 2)).toEqual([
-      'Error: Restarted the game, as restart true asked. Fake game, scene res://main.tscn, window 640x360.',
-      'The game did not keep running (exited).',
+    const ended = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }, { wait: 1 }], restart: true })
+    expect(ended.isError, text(ended)).toBe(false)
+    expect(text(ended).split('\n').slice(0, 3)).toEqual([
+      'Restarted the game, as restart true asked. Fake game, scene res://main.tscn, window 640x360.',
+      'The game ended before step 1 (exited); steps 1 to 2 did not run.',
+      expect.stringMatching(/^The game quit by itself, as its code does with get_tree\(\)\.quit\(\), .+ It ran for \d+\.\d\d s\.$/u),
     ])
+    expect(value(ended)).toMatchObject({ steps: [], stop: { step: 1, why: 'ended', phase: 'exited' } })
     // A game that the user started is still starting when the call comes.
     await configureFake(c.project, { game: { connectDelayMs: 500 } })
     const before = (await games(c)).length
@@ -616,10 +655,11 @@ posix('godot_play', () => {
   })
 
   it.each([
-    [{ steps: [] }, 'steps must hold 1 to 32 steps.'],
-    [{ steps: Array.from({ length: 33 }, () => ({ wait: 0 })) }, 'steps must hold 1 to 32 steps.'],
+    [{ steps: [] }, 'steps must hold 1 to 128 steps.'],
+    [{ steps: Array.from({ length: 129 }, () => ({ wait: 0 })) }, 'steps must hold 1 to 128 steps.'],
     [{ steps: [{ wait: 0, key: 'W' }] }, 'step 1: a step has no field "key"; it takes replay, measure, camera, code, events, click, wait, shot, region, save.'],
-    [{ steps: [{ wait: 0 }, { code: 'x', click: 'y', delay: 1 }] }, 'step 2: a step has no field "delay"; it takes replay, measure, camera, code, events, click, wait, shot, region, save.'],
+    [{ steps: [{ wait: 0 }, { note: 'x' }] }, 'step 2: a step has no field "note"; it takes replay, measure, camera, code, events, click, wait, shot, region, save.'],
+    [{ steps: [{ code: 'x', code2: 5 }] }, 'step 1: "code" must be a string'],
     [{ steps: [{ code: ' ' }] }, 'step 1: code must not be empty.'],
     [{ steps: [{ code: '', click: '', events: [] }] }, 'step 1: code must not be empty.'],
     [{ steps: [{ events: [] }] }, 'step 1: events must contain at least one event.'],
@@ -628,7 +668,7 @@ posix('godot_play', () => {
     [{ steps: [{ events: [{ kind: 'mouse_motion' }] }] }, 'step 1: events[0] is invalid: a mouse_motion event needs x and y, or dx or dy'],
     [{ steps: [{ wait: -1 }] }, 'step 1: wait must be 0 or more seconds.'],
     [{ steps: [{ shot: ' ' }] }, 'step 1: shot must be a label, not empty.'],
-    [{ steps: [{ shot: 'a', save: 'no/slash' }] }, 'step 1: save must be 1 to 64 letters, digits, - and _.'],
+    [{ steps: [{ shot: 'a', save: 'shots/' }] }, 'step 1: save must be 1 to 64 letters, digits, - and _.'],
     [{ steps: [{ save: 'a' }, { save: 'a' }] }, 'step 2: save "a" names the file of an earlier step; give each shot its own name.'],
     [
       { steps: [{ save: 'Menu' }, { shot: 'b' }, { save: 'menu' }] },
@@ -637,9 +677,6 @@ posix('godot_play', () => {
     [{ steps: [{ region: { x: 0, y: 0, width: 1, height: 1 } }] }, 'step 1: region needs shot or save in the same step.'],
     [{ steps: [{ shot: 'a', region: { x: -1, y: 0, width: 1, height: 1 } }] }, 'step 1: region needs x and y of 0 or more and a width and height of at least 1.'],
     [{ steps: Array.from({ length: 17 }, () => ({ shot: 'a' })) }, 'A call takes at most 16 shots; step 17 would take shot 17.'],
-    [{ steps: [{ wait: 0 }], timeout_seconds: 1 }, 'timeout_seconds must be from 5 to 600.'],
-    [{ steps: [{ wait: 0 }], timeout_seconds: 4 }, 'timeout_seconds must be from 5 to 600.'],
-    [{ steps: [{ wait: 0 }], timeout_seconds: 601 }, 'timeout_seconds must be from 5 to 600.'],
   ])('refuses %j before it touches the game', async (args, message) => {
     const c = await setup()
     const result = await callTool(c, 'godot_play', args)
@@ -650,10 +687,11 @@ posix('godot_play', () => {
   })
 
   it.each([
-    ['32 steps', { steps: Array.from({ length: 32 }, () => ({ wait: 0 })) }, { stepCount: 32 }],
+    ['128 steps', { steps: Array.from({ length: 128 }, () => ({ wait: 0 })) }, { stepCount: 128 }],
     ['16 shots', { steps: Array.from({ length: 16 }, (_, index) => ({ shot: `s${index}` })) }, { sheet: { shots: 16 } }],
-    ['a time limit of 5 s', { steps: [{ wait: 0 }], timeout_seconds: 5 }, { timeoutSeconds: 5 }],
-    ['a time limit of 600 s', { steps: [{ wait: 0 }], timeout_seconds: 600 }, { timeoutSeconds: 600 }],
+    ['a time limit under 5 s as 5 s', { steps: [{ wait: 0 }], timeout_seconds: 1 }, { timeoutSeconds: 5 }],
+    ['a time limit over 600 s as 600 s', { steps: [{ wait: 0 }], timeout_seconds: 601 }, { timeoutSeconds: 600 }],
+    ['a time limit that a step gives', { steps: [{ wait: 0, timeout_seconds: 200 }, { wait: 0, timeout_seconds: 30 }] }, { timeoutSeconds: 200 }],
   ])('accepts %s', async (_name, args, expected) => {
     const c = await started()
     const result = await callTool(c, 'godot_play', args)

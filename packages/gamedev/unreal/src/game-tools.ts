@@ -7,16 +7,17 @@ import { resolve } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
 import type { GodotRunPhase, GodotSession } from '@deepseek-ai/dsh-godot'
-import { ATTACHED_IMAGE_SCHEMA } from '@deepseek-ai/dsh-game-mcp/kit'
+import { ATTACHED_IMAGE_SCHEMA, clamp } from '@deepseek-ai/dsh-game-mcp/kit'
 import { defineTool, ToolContextUnavailableError, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { UnrealEditors } from './editor.ts'
 import { argumentError } from './errors.ts'
-import { gameFailure, playedGame, startGame, unrealGame, type GameRuns } from './game.ts'
+import { gameFailure, playedGame, startGame, STARTS, unrealGame, type GameRuns } from './game.ts'
 import type { ReadyUnreal } from './installation.ts'
 import { checkGameArgs, checkPictureSize } from './launch.ts'
 import { attachShots, imageBlocks, takeShot, type AttachedImage, type PictureSurface } from './pictures.ts'
 import {
-  checkSteps, describeWait, passTime, pictureSize, playSteps, STEP_RESULT_SCHEMA, STEP_SCHEMA, WAITED_SCHEMA, type StepResult, type Waited,
+  checkSteps, describeLeftOut, describeWait, passTime, pictureSize, plannedSeconds, playSteps, STEP_RESULT_SCHEMA, STEP_SCHEMA,
+  WAITED_SCHEMA, type StepResult, type Waited,
 } from './play.ts'
 import { checkMap, localPath, projectMaps, readProject, type UnrealProject } from './project.ts'
 import { clip, formatGameIssues, GAME_ISSUES_SCHEMA, takeIssues } from './report.ts'
@@ -90,6 +91,9 @@ export const PROJECT = {
 /** Seconds that the steps of a play call may take. */
 const PLAY_SECONDS = { fallback: 120, min: 5, max: 600 } as const
 
+/** Real seconds that the steps of a call without a time limit of its own may take besides their waits. */
+const SPARE_SECONDS = 60
+
 /** Most log entries of one read. */
 const LOG_ENTRIES = { fallback: 50, max: 500 } as const
 
@@ -119,8 +123,13 @@ const STARTED = {
   changed: 'Restarted the game',
 } as const
 
-/** What a play call did before its steps. */
-function describeStart(started: keyof typeof STARTED | undefined, changed: readonly string[]): string[] {
+/**
+ * What a call did to get the game that it uses.
+ * @param started - why it started the game, if it did.
+ * @param changed - the project's files that changed since the game started.
+ * @returns a line on the start or on the changes that the game runs without; empty for a game that went on as it is.
+ */
+export function describeStart(started: keyof typeof STARTED | undefined, changed: readonly string[]): string[] {
   if (started === 'changed') return [`${STARTED.changed}: ${changedList(changed)} changed since it started.`]
   if (started !== undefined) return [STARTED[started]]
   return changed.length === 0 ? [] : [`The game still runs without the changes to ${changedList(changed)}.`]
@@ -335,18 +344,19 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
         + 'Test a whole feature per call: set up a state with python, act with events, wait, and take a shot.',
       parameters: {
         project: PROJECT,
-        steps: { type: 'array', required: true, items: STEP_SCHEMA, description: 'Steps in order; each does one of events, python, or console, then waits, then takes its shot.' },
+        steps: { type: 'array', required: true, items: STEP_SCHEMA, description: 'Steps in order; each does events, python, or console, then waits, then takes its shot. Several of them in one step run in the order given, its wait included.' },
         restart: { type: 'boolean', description: 'true restarts the game first, and false keeps it. Default: restart when files changed.' },
-        timeout_seconds: { type: 'number', description: `Real seconds for all steps. Default: ${PLAY_SECONDS.fallback}.` },
+        timeout_seconds: { type: 'number', description: `Real seconds for all steps, at most ${PLAY_SECONDS.max}. Default: ${PLAY_SECONDS.fallback}, or more when the steps' waits need it.` },
       },
       output: {
         schema: {
           type: 'object',
           additionalProperties: false,
           properties: {
-            started: { type: 'string', enum: ['no_game', 'ended', 'asked', 'changed'], description: 'Why the call started the game; absent when it went on.' },
+            started: { type: 'string', enum: STARTS, description: 'Why the call started the game; absent when it went on.' },
             changed: { type: 'array', required: true, items: { type: 'string' }, description: 'Project files that changed since the game started.' },
             steps: { type: 'array', required: true, items: STEP_RESULT_SCHEMA },
+            leftOut: { type: 'array', items: { type: 'string' }, description: 'Names of the fields that no step has, which the call left out.' },
             left: { type: 'integer', required: true, description: 'Steps that did not run.' },
             image: ATTACHED_IMAGE_SCHEMA,
             ...GAME_ISSUES_SCHEMA,
@@ -364,6 +374,7 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
                 ...step.error === undefined ? [] : [step.error.replace(/^/gmu, '   ')],
               ].join('\n')),
               ...notRun(value.left, 'step'),
+              ...describeLeftOut(value.leftOut),
             ].join('\n'),
             formatGameIssues(value) || 'No new errors or warnings.',
           ),
@@ -371,24 +382,23 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
         ],
       },
       async execute(args, exec) {
-        const seconds = args.timeout_seconds ?? PLAY_SECONDS.fallback
-        if (!(seconds >= PLAY_SECONDS.min && seconds <= PLAY_SECONDS.max)) {
-          throw argumentError(`timeout_seconds must be from ${PLAY_SECONDS.min} to ${PLAY_SECONDS.max}.`)
-        }
-        checkSteps(args.steps)
+        const { steps, leftOut } = checkSteps(args.steps)
+        const asked = args.timeout_seconds ?? Math.max(PLAY_SECONDS.fallback, plannedSeconds(steps) + SPARE_SECONDS)
+        const seconds = clamp(asked, PLAY_SECONDS.min, PLAY_SECONDS.max)
         return await onGame(host, exec, async (agent, session) => {
           const project = await host.project(agent, args.project, exec.signal)
           const keep = await surface.pictures(exec)
           const { run, started, changed } = await playedGame(host.runs, agent, project, args.restart, exec.signal)
           const play = { run, pictures: keep !== undefined, deadline: Date.now() + seconds * 1000, cancelled: exec.signal }
-          const { results, shots } = await playSteps(play, args.steps)
+          const { results, shots } = await playSteps(play, steps)
           const [first, ...rest] = shots
           const image = first === undefined || keep === undefined ? undefined : await attachShots([first, ...rest], keep)
           return {
             ...started === undefined ? {} : { started },
             changed: [...changed],
             steps: results,
-            left: args.steps.length - results.length,
+            ...leftOut.length === 0 ? {} : { leftOut: [...leftOut] },
+            left: steps.length - results.length,
             ...image === undefined ? {} : { image },
             ...takeIssues(session),
           }
@@ -417,20 +427,24 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
               },
             },
             next: { type: 'integer', required: true },
-            state: { type: 'string', required: true, enum: Object.keys(PHASES) as GodotRunPhase[], description: 'The game\'s state.' },
+            state: { type: 'string', enum: Object.keys(PHASES) as GodotRunPhase[], description: 'The game\'s state; absent when this Session has run none.' },
           },
         },
-        render: (_args, value) => textBlock(
-          value.entries.length === 0 ? 'No new entries.' : value.entries.map(({ level, message }) => `${level === 'stdout' ? 'printed' : level}: ${message}`).join('\n'),
-          `The game ${PHASES[value.state]}. Read on with since ${value.next}.`,
-        ),
+        render: (_args, value) => {
+          if (value.state === undefined) return textBlock('No Unreal game has run in this Session yet, so there is no log.')
+          const lines = value.entries.map(({ level, message }) => `${level === 'stdout' ? 'printed' : level}: ${message}`)
+          return textBlock(
+            lines.length === 0 ? 'No new entries.' : lines.join('\n'),
+            `The game ${PHASES[value.state]}. Read on with since ${value.next}.`,
+          )
+        },
       },
       execute(args, exec) {
         const session = host.runs.session(agentOf(exec))
         const run = unrealGame(session)
-        if (run === undefined) throw argumentError('This Session has run no Unreal game yet. Start one with unreal_run.')
-        const { level = 'all', limit = LOG_ENTRIES.fallback } = args
-        if (!(limit >= 1 && limit <= LOG_ENTRIES.max)) throw argumentError(`limit must be from 1 to ${LOG_ENTRIES.max}.`)
+        if (run === undefined) return Promise.resolve({ entries: [], next: 0 })
+        const { level = 'all' } = args
+        const limit = clamp(args.limit ?? LOG_ENTRIES.fallback, 1, LOG_ENTRIES.max)
         const { entries, next } = run.logs.after(args.since ?? session.logCursor, limit, ({ level: entry }) =>
           level === 'all' || (entry !== 'stdout' && entry !== 'stderr' && (level === 'warning' || entry !== 'warning')))
         session.logCursor = next

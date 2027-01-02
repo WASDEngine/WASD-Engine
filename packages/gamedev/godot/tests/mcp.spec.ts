@@ -219,9 +219,10 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
       expect(shot.isError, text(shot)).toBeFalsy()
     }
     expect(created).toHaveLength(2)
-    // The agent's unnamed Session is a third one, with no game yet.
+    // The agent's unnamed Session is a third one, whose game the call starts.
     const plain = await client.callTool({ name: 'godot_screenshot', arguments: {} })
-    expect(text(plain)).toContain('No game is running in this Session; call godot_run first.')
+    expect(plain.isError, text(plain)).toBeFalsy()
+    expect(text(plain)).toContain('The call started the game, since none had run in this Session.')
     expect(created).toHaveLength(3)
     const bad = await client.callTool({ name: 'godot_logs', arguments: { session: ' ' } })
     expect(text(bad)).toContain('session must be a name of 1 to 40 characters')
@@ -254,9 +255,8 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     expect(measured.structuredContent).toMatchObject({ seconds: 0.25, frames: 0, frameMs: { p95: 0 } })
     expect(text(measured)).toMatch(/^Measured 0\.25 s of real time: 0 frames at 0\.0 FPS; the forward_plus renderer on fake draws/u)
     expect(text(await client.callTool({ name: 'godot_stop', arguments: { project } }))).toBe('Stopped the game.')
-    expect(text(await client.callTool({ name: 'godot_screenshot', arguments: {} }))).toContain('call godot_run to start it again')
-    // The agent keeps its Session.
-    await client.callTool({ name: 'godot_run', arguments: {} })
+    // A call that needs the stopped game starts it again, in the agent's same Session.
+    expect(text(await client.callTool({ name: 'godot_screenshot', arguments: {} }))).toContain('The call started the game again, with new state')
     expect(created).toHaveLength(1)
     await client.callTool({ name: 'godot_stop', arguments: {} })
   }, TIMEOUT)
@@ -339,9 +339,8 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     const refused = await client.callTool({ name: 'godot_run', arguments: { project } })
     expect(Date.now() - asked).toBeGreaterThanOrEqual(300)
     expect(refused.isError).toBe(true)
-    expect(text(refused)).toContain('1 game of other Sessions kept running, as many as this computer runs at once, for the 1 second that this '
-      + 'start waited for one to end or make room. A game that an agent started makes room once it has gone unused for 1 minute. Start the game '
-      + 'again later, or ask the user to stop a game that they no longer need.')
+    expect(text(refused)).toContain('This computer runs at most 1 game at once, and games of other Sessions left no room for this one during the '
+      + '1 second that its start waited. A game that an agent started makes room once it has gone unused fo')
   }, TIMEOUT)
 
   it('starts no game or check for a connected agent while the computer is short of memory', async () => {
@@ -377,17 +376,20 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
   }, TIMEOUT)
 
   it('reports the code of each refusal: an argument, a folder without a project, and a game that does not run', async () => {
-    const { client, ctx, dir, project } = await connected()
+    const { client, ctx, dir, project } = await connected({ exitBeforeConnect: 2 })
     const codes: Array<[string, string | undefined]> = []
     ctx.on('game-mcp/tool-result', (result) => { codes.push([result.tool, result.errorCode]) })
     await mkdir(join(dir.root, 'empty'))
     await client.callTool({ name: 'godot_check', arguments: { project: 'game' } })
     await client.callTool({ name: 'godot_run', arguments: { project: join(dir.root, 'empty') } })
+    // The first call starts the game, which fails, and the second finds it failed.
+    await client.callTool({ name: 'godot_screenshot', arguments: { project } })
     await client.callTool({ name: 'godot_screenshot', arguments: { project } })
     await client.callTool({ name: 'godot_eval', arguments: { project, expression: 'x', code: 'y' } })
     expect(codes).toEqual([
       ['godot_check', 'GODOT_ARGUMENT'],
       ['godot_run', 'GODOT_PROJECT'],
+      ['godot_screenshot', 'GODOT_GAME_ENDED'],
       ['godot_screenshot', 'GODOT_NOT_RUNNING'],
       ['godot_eval', 'GODOT_ARGUMENT'],
     ])

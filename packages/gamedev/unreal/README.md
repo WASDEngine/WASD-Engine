@@ -55,6 +55,7 @@ The plugin needs the `godot` row, whose service runs its games and shows them in
 | `humanTimeoutMs` | `2700000` | Deadline for a local human import or preset assembly. The longest of this, `startTimeoutMs`, and `callTimeoutMs` is also the time after which Unreal itself ends an editor that stands still, which would otherwise be 15 minutes |
 | `editorIdleMs` | `600000` | How long an unused windowless editor stays |
 | `maxEditors` | `2` | Most windowless editors at once; each takes several GB of memory |
+| `runSlots` | `2` | How many games one Unreal game counts as toward the [run limit](../godot/README.md#game-runs), which is sized for Godot's smaller games |
 | `buildTimeoutMs` | `3600000` | Deadline of unpacking one archive of WASD Engine's build, and of reading the free space for it |
 | `packageTimeoutMs` | `7200000` | Deadline of packaging a game |
 | `checkIntervalMs` | `5000` | Time from a failed read of the build's manifest to the next read, and between two looks for a missing build while a window shows the engines |
@@ -112,15 +113,19 @@ Before a MakeHuman model is built, the plugin refuses a project that cannot take
 |---|---|
 | `unreal_project` | Creates a project from one of Epic's templates, `first_person`, `third_person`, `top_down`, `vehicle`, or `blank`, with one of the template's variants, such as `Combat`, as the editor's project browser does. The game opens the variant's map. It refuses a folder that holds a project, or anything under a name that a new one takes, such as `Content`, in any letter case, and a project that it cannot finish leaves none of its files there |
 | `unreal_run` | Starts or restarts the game in the Game tab, optionally with another map, size, sound, or command-line options, and returns a picture on request |
-| `unreal_play` | Tests the game in one call: starts it, or restarts it when project files changed, then runs up to 32 steps of input events, Python, or a console command, each with a wait and a shot, and returns the steps' values, the new errors and warnings, and one picture with every shot as a numbered tile |
-| `unreal_logs` | Reads what Blueprints printed, errors, and warnings |
+| `unreal_play` | Tests the game in one call: starts it, or restarts it when project files changed, then runs up to 128 [steps](#play-steps) of input events, Python, and console commands, each with a wait and a shot, and returns the steps' values, the new errors and warnings, and one picture with every shot as a numbered tile |
+| `unreal_logs` | Reads what Blueprints printed, errors, and warnings, or says that the Session has run no Unreal game yet |
 | `unreal_stop` | Stops the game, and on request the project's windowless editor |
 | `unreal_tools` | Lists, searches, and describes the editor's own tools, 2,354 in 119 groups in Unreal Engine 5.9.0 |
 | `unreal_edit` | Runs up to 40 calls of those tools in order, stops at the first that fails, saves what changed, and shows at most 4 pictures that they returned |
-| `unreal_python` | Runs Python with the `unreal` module in the editor, saving what changed, or in the running game |
+| `unreal_python` | Runs Python with the `unreal` module in the editor, saving what changed, or in the game, which it starts when it does not run |
 | `unreal_package` | Packages the game for the computer's own system, as an app on a Mac or as a folder with an `.exe` on Windows, for players or with the console and the log |
 
 A call names its project by the folder of the `.uproject` file, or of one above it, relative to the Session's working directory; without `project` the nearest one counts, up to three folders down. A path on another computer, such as `\\host\share`, fails as `project` and as `unreal_package`'s `folder`, since opening it on Windows would sign in there with the user's name.
+
+<a id="play-steps"></a>
+
+A step of `unreal_play` does its action, waits, and takes its shot. One with several of `events`, `python`, which may also be called `code`, and `console` does them in the order in which it gives them, with its `wait` where it gives it. An event may do several things at once, such as hold a key while the mouse moves, and then `wait`; it may name the left, right, or middle mouse button or the wheel by Unreal's key name, and its kind as Godot's events do. A text for `shot` also labels the step. The call leaves a field that no step has out and names it in its result, but refuses it in a step without an action or a shot, which the field may have been meant for. The steps share 120 seconds of real time, or 60 more than their waits and those between their events add up to when that is longer, unless the call gives `timeout_seconds`. A `limit` of `unreal_logs` or `unreal_tools` and a `timeout_seconds` outside its range is taken as the nearest in it, and a call of `unreal_edit` may give its tool's arguments as `arguments`, `params`, `parameters`, or `input` instead of `args`.
 
 <a id="which-projects-run"></a>
 
@@ -320,7 +325,7 @@ The nine `unreal_*` tools above, each with the optional `project`. `unreal_play`
 
 #### Token effect
 
-The declarations come to about 12,400 characters of JSON, and 15,000 for connected agents; the provider's line and the mention of `unreal_project` in the first step add about 100 characters to the MCP server's instructions, and its guide, about 3,400, comes in the result of `search_game_tools` with `plugin` `unreal`.
+The declarations come to about 12,600 characters of JSON, and 15,100 for connected agents; the provider's line and the mention of `unreal_project` in the first step add about 100 characters to the MCP server's instructions, and its guide, about 3,400, comes in the result of `search_game_tools` with `plugin` `unreal`.
 
 #### KV Cache effect
 

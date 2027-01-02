@@ -40,18 +40,18 @@ async function failureOf(
 }
 
 posix('the codes of failed Godot tool calls', () => {
-  it('names a refused argument GODOT_ARGUMENT and a call without a running game GODOT_NOT_RUNNING', async () => {
+  it('names a refused argument GODOT_ARGUMENT, without starting a game for it', async () => {
     const c = await setup()
     expect(await failureOf(c, 'godot_eval', { expression: 'x', code: 'y' })).toEqual({ name: 'GodotError', code: 'GODOT_ARGUMENT' })
     expect(await failureOf(c, 'godot_run', { wait: 0 })).toEqual({ name: 'GodotError', code: 'GODOT_ARGUMENT' })
     expect(await failureOf(c, 'godot_input', { events: [{ kind: 'key' }] })).toMatchObject({ code: 'GODOT_ARGUMENT' })
-    expect(await failureOf(c, 'godot_screenshot')).toEqual({ name: 'GodotRunStateError', code: 'GODOT_NOT_RUNNING' })
-    expect(await failureOf(c, 'godot_logs')).toEqual({ name: 'GodotRunStateError', code: 'GODOT_NOT_RUNNING' })
+    expect(c.godot.session(c.owner.agent).game).toBeUndefined()
   })
 
-  it('names a game that did not keep running GODOT_GAME_ENDED', async () => {
+  it('names a game that did not keep running GODOT_GAME_ENDED, and a call that needs it afterwards GODOT_NOT_RUNNING', async () => {
     const c = await setup({ game: { game: { stderr: 'ERROR: cannot start\n', exitBeforeConnect: 2 } } })
     expect(await failureOf(c, 'godot_run')).toEqual({ name: 'GodotError', code: 'GODOT_GAME_ENDED' })
+    expect(await failureOf(c, 'godot_screenshot')).toEqual({ name: 'GodotRunStateError', code: 'GODOT_NOT_RUNNING' })
   })
 
   it('names code that stopped at an error SCRIPT_ERROR and a refused request GODOT_REQUEST_REFUSED, also with the report of new errors', async () => {

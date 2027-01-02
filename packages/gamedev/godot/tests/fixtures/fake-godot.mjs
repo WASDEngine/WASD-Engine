@@ -239,10 +239,12 @@ async function runGame(section) {
     await sleep(30)
     process.exit(section.quitExitCode ?? 0)
   }
+  // `exit.cause` says first why the game quits, as the harness does for its own code and for a closed window.
   const exitNow = async (exit) => {
     state.exiting = true
     clearInterval(ticker)
     stopStream()
+    if (exit.cause !== undefined) json({ type: 'exit', cause: exit.cause })
     if (exit.holdSocket) {
       const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)'], { stdio: ['ignore', 'ignore', 'ignore', socket] })
       holder.unref()

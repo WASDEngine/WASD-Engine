@@ -30,7 +30,9 @@ import { defineTool, ToolArgsError, type InferValue, type ToolDefinition, type T
 import { declarationList, declaresNames, readAddonSource, referencedScript, scriptDeclarationList, scriptFiles } from './api.ts'
 import { CATEGORIES, GUIDE_FILE, guideReferences, parseGuide, queryTerms, type CatalogGuide, type ParsedGuide } from './catalog.ts'
 import { batchFailure, GameAddonError, type GameAddonFailure } from './errors.ts'
+import { HUMAN_TOOL } from './human.ts'
 import { copyVersionNote, type GameAddonManager } from './manager.ts'
+import { NoGameProjectError } from './project.ts'
 import { CATEGORY_TITLES, GUIDES_HEADING } from './prompt.ts'
 import type { GameAddon, GameAddonBatchInstallResult, GameAddonCategory, GameAddonPresence, GameAddonStage, GameAddonView } from './types.ts'
 
@@ -41,7 +43,10 @@ export const TOOL_NAME = 'game_addons'
 export const ACTIONS = ['search', 'guide', 'api', 'install', 'remove', 'list'] as const
 
 /** Most add-ons that one call of guide, api, or install takes with ids. */
-export const MOST_IDS = 12
+export const MOST_IDS = 24
+
+/** Add-ons that a tool of WASD Engine's own uses, by the tool's name, which action guide and install also take as their id. */
+const TOOL_ADDONS: Readonly<Record<string, string>> = { [HUMAN_TOOL]: 'makehuman' }
 
 /**
  * Most add-ons that a search with an add-on's id or words to rank by describes in full: the best of its matches. A
@@ -216,6 +221,7 @@ const OUTPUT_SCHEMA = {
   properties: {
     action: { type: 'string', enum: ACTIONS, required: true },
     projectDir: { type: 'string' },
+    noProject: { type: 'string', description: 'For list: where the call found no game project, and what to pass.' },
     addons: { type: 'array', items: VIEW_SCHEMA },
     total: { type: 'integer' },
     matched: {
@@ -565,6 +571,7 @@ function render(value: ToolValue, wording: GameAddonToolWording): string {
     }
     case 'list': {
       const addons = value.addons ?? []
+      if (value.noProject !== undefined) return `${value.noProject} A game without a project has no add-ons yet; action search finds some.`
       if (addons.length === 0) return `${value.projectDir ?? 'This project'} has no catalog add-ons. Search the catalog with action search.`
       const off = addons.some(view => view.allowed === false) ? '; agents cannot use the ones the user turned off' : ''
       return `${value.projectDir ?? 'The project'} has ${addons.length} catalog add-on${addons.length === 1 ? '' : 's'}${off}:\n${addons.map(view => [renderView(view), ...readFirst(view, wording)].join('\n')).join('\n')}`
@@ -597,9 +604,17 @@ function categoryOf(value: string | undefined): GameAddonCategory | undefined {
   return CATEGORIES.find(category => category === value)
 }
 
-function requireId(id: string | undefined, action: string): string {
-  if (id === undefined || id === '') throw new ToolArgsError([`action ${action} needs id, a catalog add-on id from action search.`])
+/** The add-on that action remove takes out of the project: id, or the only one of ids. */
+function requireOneId(args: { readonly id?: string; readonly ids?: readonly string[] }): string {
+  const [id, ...more] = [...args.ids ?? [], ...args.id === undefined ? [] : [args.id]]
+  if (id === undefined || id === '') throw new ToolArgsError(['action remove needs id, a catalog add-on id from action search.'])
+  if (more.some(other => other !== id)) throw new ToolArgsError(['action remove takes one add-on per call, with id.'])
   return id
+}
+
+/** The catalog id that an id of a call means: the add-on's for the name of a tool that uses it. */
+function addonId(id: string): string {
+  return Object.hasOwn(TOOL_ADDONS, id) ? TOOL_ADDONS[id] ?? id : id
 }
 
 /**
@@ -612,10 +627,10 @@ function requireId(id: string | undefined, action: string): string {
 function requireIds(args: { readonly id?: string; readonly ids?: readonly string[] }, action: string): [string, ...string[]] {
   if (args.ids === undefined) {
     if (args.id === undefined || args.id === '') throw new ToolArgsError([`action ${action} needs id, a catalog add-on id from action search, or ids for several.`])
-    return [args.id]
+    return [addonId(args.id)]
   }
   if (args.id !== undefined) throw new ToolArgsError([`action ${action} takes id or ids, not both.`])
-  const [first, ...rest] = new Set(args.ids)
+  const [first, ...rest] = new Set(args.ids.map(addonId))
   if (first === undefined || first === '' || rest.includes('')) throw new ToolArgsError([`ids needs 1 to ${String(MOST_IDS)} catalog add-on ids from action search.`])
   if (rest.length >= MOST_IDS) throw new ToolArgsError([`ids takes at most ${String(MOST_IDS)} add-ons; name the others in another call.`])
   return [first, ...rest]
@@ -868,7 +883,7 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
       action: { type: 'string', enum: ACTIONS, required: true, description: 'search, guide, api, install, remove, or list.' },
       query: { type: 'string', description: 'For search: an add-on id, or what the game needs, such as "camera follow" or "dialogue"; naming Godot or Blender keeps to its add-ons. Default: the catalog\'s index.' },
       category: { type: 'string', enum: CATEGORIES, description: 'For search: only add-ons of this category, as the index names it.' },
-      host: { type: 'string', enum: ['godot', 'blender'], description: 'For search: only Godot or only Blender add-ons.' },
+      host: { type: 'string', enum: ['godot', 'blender', 'unreal'], description: 'For search: only Godot or only Blender add-ons; unreal gives the Blender ones, which games of Unreal Engine use.' },
       stage: { type: 'string', enum: ['prototype', 'content', 'polish', 'ship'], description: 'For search: only add-ons for this stage of the game.' },
       id: { type: 'string', description: 'For guide, api, install, and remove: the add-on id from search; for guide also the name of a guide that a search without words lists.' },
       ids: { type: 'array', items: { type: 'string' }, description: `For guide, api, and install: up to ${String(MOST_IDS)} add-on ids in place of id, which one call reads or installs together.` },
@@ -884,9 +899,10 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
     isConcurrencySafe: args => (args as { action?: unknown }).action !== 'install' && (args as { action?: unknown }).action !== 'remove',
     async execute(args, exec): Promise<ToolValue> {
       const started = performance.now()
-      if (args.ids !== undefined && (args.action === 'search' || args.action === 'remove' || args.action === 'list')) {
-        throw new ToolArgsError([`action ${args.action} takes no ids; ${args.action === 'remove' ? 'remove one add-on per call, with id' : 'ids goes with guide, api, and install'}.`])
+      if (args.ids !== undefined && (args.action === 'search' || args.action === 'list')) {
+        throw new ToolArgsError([`action ${args.action} takes no ids; ids goes with guide, api, and install.`])
       }
+      const addonHost = args.host === 'unreal' ? 'blender' : args.host
       switch (args.action) {
         case 'search': {
           const projectDir = await host.project(args.project, exec).catch(() => undefined)
@@ -898,14 +914,14 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
           const terms = queryTerms(query)
           // A query that is an add-on's id names that add-on, whatever words the id is made of.
           const ranked = terms.words.length > 0 || (query !== '' && manager.catalog.get(query.toLowerCase()) !== undefined)
-          if (!ranked && (args.host ?? terms.host) === undefined && stage === undefined && category === undefined) {
+          if (!ranked && (addonHost ?? terms.host) === undefined && stage === undefined && category === undefined) {
             const index = indexGroups((await manager.views(projectDir)).filter(view => view.allowed))
             const guides = [...host.guides.values()].map(guide => ({ name: guide.name, description: guide.description }))
             return { action: 'search', ...where, total, index, ...guides.length === 0 ? {} : { guides } }
           }
           const matches = await manager.search({
             ...query === '' ? {} : { text: query },
-            ...args.host === undefined ? {} : { host: args.host },
+            ...addonHost === undefined ? {} : { host: addonHost },
             ...stage === undefined ? {} : { stage },
             ...category === undefined ? {} : { category },
           }, projectDir)
@@ -925,7 +941,14 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
           return { ...described, inProject: matches.filter(view => view.presence !== undefined && view.presence.state !== 'absent').length }
         }
         case 'list': {
-          const projectDir = await host.project(args.project, exec)
+          let projectDir
+          try {
+            projectDir = await host.project(args.project, exec)
+          } catch (error) {
+            // A game that has no project yet has no add-ons either.
+            if (!(error instanceof NoGameProjectError)) throw error
+            return { action: 'list', noProject: error.message }
+          }
           const views = await manager.views(projectDir)
           return { action: 'list', projectDir, addons: views.filter(view => view.presence !== undefined && view.presence.state !== 'absent').map(view => viewValue(view)) }
         }
@@ -981,7 +1004,7 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
           return { action: 'install', projectDir: project.dir, install: project.started === undefined ? install : { ...install, started: project.started.settings } }
         }
         case 'remove': {
-          const id = requireId(args.id, 'remove')
+          const id = requireOneId(args)
           const projectDir = await host.project(args.project, exec)
           const result = await manager.remove(projectDir, id, exec.signal)
           return {

@@ -6,10 +6,11 @@
  * of its own in `script-runs/` under `dataRoot`: `summary.json`, and one folder per run with its `output.log` and
  * `files`, the folder that `WASD_OUTPUT_DIR` names. The runs of every call share the server's run slots, as many as
  * the computer's memory and processors allow, and a run starts only while the computer has the memory available that a
- * worker start needs. The runs of an executable that no worker start or earlier run has loaded in the server get the
- * time to load it first beyond their time limits ({@link ScriptLaunch}). On POSIX each run leads its own process group,
- * so a run that ends, times out, or is cancelled takes the processes it started with it; a run stopped by its time
- * limit, by cancellation, or by the server's close also ends when processes outside its group hold its output open.
+ * worker start needs, for which it waits as long as a worker start does. The runs of an executable that no worker
+ * start or earlier run has loaded in the server get the time to load it first beyond their time limits
+ * ({@link ScriptLaunch}). On POSIX each run leads its own process group, so a run that ends, times out, or is cancelled
+ * takes the processes it started with it; a run stopped by its time limit, by cancellation, or by the server's close
+ * also ends when processes outside its group hold its output open.
  * @module
  */
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -18,7 +19,7 @@ import { createWriteStream } from 'node:fs'
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
-  abortError, listFolderFiles, lowMemoryMessage, memoryShortage, processLimit, signalProcessGroup, type MachineResources,
+  abortError, listFolderFiles, lowMemoryMessage, MemoryCheck, processLimit, signalProcessGroup, type MachineResources,
 } from '@deepseek-ai/dsh-app-mcp'
 import {
   BLEND_FILE_VARIABLE, SCRIPT_VARIABLE, TEMP_FOLDER, tempEnvironment, THREADS_VARIABLE, USER_RESOURCES_FOLDER, type ScriptLaunch,
@@ -456,17 +457,23 @@ export class BlenderScripts {
   private readonly calls = new Set<string>()
   /** The functions that stop the runs whose pipes are open. */
   private readonly stops = new Set<() => void>()
-  private closed = false
+  private readonly memory: MemoryCheck
+  /** Aborts once the server shuts down. */
+  private readonly closing = new AbortController()
 
   /**
    * @param options - the server options: `dataRoot`, the run limits, `keptScriptResults`, `scriptLogBytes`,
-   *   `maxLogBytes`, and `minAvailableMemoryBytes`.
+   *   `maxLogBytes`, `minAvailableMemoryBytes`, `memoryWaitMs`, and `memoryRecheckMs`.
    * @param dependencies - the launch and the computer's resources.
    */
   constructor(private readonly options: BlenderServerOptions, private readonly dependencies: BlenderScriptDependencies) {
     const sizing = { max: options.maxScripts, memoryBytes: options.scriptMemoryBytes, cores: options.scriptCores }
     this.limit = processLimit(sizing, dependencies.machine)
     this.slots = new RunSlots(this.limit)
+    this.memory = new MemoryCheck({
+      requiredBytes: options.minAvailableMemoryBytes, available: dependencies.machine.availableMemoryBytes,
+      waitMs: options.memoryWaitMs, recheckMs: options.memoryRecheckMs,
+    })
   }
 
   /**
@@ -494,9 +501,8 @@ export class BlenderScripts {
    * @throws what {@link run} throws, and what `read` throws.
    */
   async runAndRead<T>(call: ScriptCall, signal: AbortSignal, read: (report: ScriptCallReport) => Promise<T>): Promise<T> {
-    if (this.closed) throw new BlenderScriptError('The Blender server is shutting down.')
+    if (this.closing.signal.aborted) throw new BlenderScriptError('The Blender server is shutting down.')
     const started = Date.now()
-    const deadline = (call.startedAt ?? started) + call.callTimeoutMs
     await requireFile(call.script, 'script')
     if (call.blend !== undefined) await requireFile(call.blend, '.blend file')
     const launch = await this.dependencies.launch(signal)
@@ -514,7 +520,7 @@ export class BlenderScripts {
         try {
           for (let index = next; index < call.runs.length && !failed; index = next) {
             next += 1
-            const { report, outcome } = await this.runOne(call, launch, resultsDir, index, deadline, signal)
+            const { report, outcome } = await this.runOne(call, launch, resultsDir, index, call.startedAt ?? started, signal)
             runs[index] = report
             if (call.runs.length === 1) single = outcome
           }
@@ -550,19 +556,20 @@ export class BlenderScripts {
    * process had exited keeps its exit's status.
    */
   close(): void {
-    this.closed = true
+    this.closing.abort()
     for (const stop of this.stops) stop()
   }
 
   /**
-   * Run one run of a call once a place is free. The wait for a place ends at the call's deadline, so a run that other
-   * calls keep waiting reports that it did not start instead of holding up the call's report. A run that ends records
-   * that its launch's executable is loaded.
+   * Run one run of a call once a place is free and the computer has the memory for it. Both waits end at the call's
+   * deadline, so a run that other calls keep waiting reports that it did not start instead of holding up the call's
+   * report. Once a run gave up waiting for memory, the other runs of the calls that began before then do not wait for it.
+   * A run that ends records that its launch's executable is loaded.
    * @returns the run's report, and how its process ended when it started.
    * @throws the abort reason after cancellation.
    */
   private async runOne(
-    call: ScriptCall, launch: ScriptLaunch, resultsDir: string, index: number, deadline: number, signal: AbortSignal,
+    call: ScriptCall, launch: ScriptLaunch, resultsDir: string, index: number, callBegan: number, signal: AbortSignal,
   ): Promise<{ readonly report: ScriptRunReport; readonly outcome?: RunOutcome }> {
     const request = call.runs[index] as ScriptRunRequest
     const named = request.name === undefined ? '' : runFolderName(request.name)
@@ -572,17 +579,20 @@ export class BlenderScripts {
       report: { ...base, status: 'not-started', reason, durationMs: 0, limitMs: 0, files: [], totalFiles: 0 },
     })
     const timeRanOut = `The call's ${String(Math.round(call.callTimeoutMs / 1000))} seconds ran out before the run could start.`
-    // The deadline ends the wait for a place, never a run that holds one: a started run stops at its own time limit.
+    const shutDown = 'The Blender server shut down before the run could start.'
+    const deadline = callBegan + call.callTimeoutMs
+    // The deadline ends the waits for a place and for memory, never a started run, which stops at its own time limit.
     const deadlineReached = new AbortController()
     const timer = setTimeout(() => { deadlineReached.abort(new BlenderScriptError(timeRanOut)) }, Math.max(0, deadline - Date.now()))
+    const waiting = AbortSignal.any([signal, deadlineReached.signal, this.closing.signal])
     try {
-      return await this.slots.run(AbortSignal.any([signal, deadlineReached.signal]), async () => {
+      return await this.slots.run(waiting, async () => {
+        const shortage = await this.memory.wait(callBegan, waiting)
         clearTimeout(timer)
         const remaining = deadline - Date.now()
         if (remaining <= 0) return notStarted(timeRanOut)
-        if (this.closed) return notStarted('The Blender server shut down before the run could start.')
-        const shortage = memoryShortage(this.options.minAvailableMemoryBytes, this.dependencies.machine.availableMemoryBytes)
-        if (shortage !== undefined) return notStarted(lowMemoryMessage('a Blender script run', shortage))
+        if (this.closing.signal.aborted) return notStarted(shutDown)
+        if (shortage !== undefined) return notStarted(lowMemoryMessage('a Blender script run', shortage, shortage.waitedMs))
         const limitMs = Math.min(call.timeoutMs + launch.loadMs, remaining)
         const outcome = await this.startRun(call, launch, request, folder, limitMs, signal)
         launch.loaded()
@@ -604,6 +614,7 @@ export class BlenderScripts {
     } catch (error) {
       signal.throwIfAborted()
       if (error === deadlineReached.signal.reason) return notStarted(timeRanOut)
+      if (error === this.closing.signal.reason) return notStarted(shutDown)
       return notStarted(`The run could not start: ${(error as Error).message}`)
     } finally {
       clearTimeout(timer)

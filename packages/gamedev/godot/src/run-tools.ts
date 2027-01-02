@@ -5,15 +5,49 @@ import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { argumentError } from './errors.ts'
 import { parseWindowSize } from './input.ts'
 import { GODOT_ENGINE_OPTIONS } from './launch.ts'
+import { isPrintedEntry, lastPrintedLines, printedFields } from './log-report.ts'
+import type { GodotRun } from './run.ts'
 import { screenshotAfter } from './screenshot-capture.ts'
 import {
-  awaitStartupLogs, BOOLEAN, DIGEST_SCHEMA, endedFailure, INTEGER, invoke, NUMBER, REPORTED_ENTRY_SCHEMA, SCREENSHOT_SCHEMA, startupIssues,
-  STRING, WEB_RUN_DESCRIPTION,
+  awaitStartupLogs, BOOLEAN, DIGEST_SCHEMA, ENDED_SCHEMA, endedFailure, gameEnd, INTEGER, invoke, NUMBER, PRINTED_SCHEMA,
+  REPORTED_ENTRY_SCHEMA, SCREENSHOT_SCHEMA, startupIssues, STRING, WEB_RUN_DESCRIPTION,
 } from './tool-parts.ts'
 import {
-  describeOutcome, describeStartWait, formatDigest, formatStartupIssues, screenshotBlocks, textResult, type StartWait,
+  describeEnd, describeOutcome, describeStartWait, formatDigest, formatLastPrinted, formatStartupIssues, screenshotBlocks, textResult,
+  type StartWait,
 } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
+
+/** Most lines and characters that a `godot_run` result quotes of what a game printed that quit during the call. */
+const ENDED_PRINTED = { lines: 60, chars: 3000 } as const
+
+/** The window of a started game in a result's facts: none for a game that was stopped before it ran. */
+function describeWindow(
+  { width, height, scale }: { readonly width?: number; readonly height?: number; readonly scale?: number },
+): string[] {
+  if (width === undefined || height === undefined) return []
+  if (scale === undefined) return [`window ${width}x${height}`]
+  return [`window ${width}x${height} (the project's ${width / scale}x${height / scale} grown ${scale}x; pass width and height for another size)`]
+}
+
+/**
+ * Let game time pass in a game that just started.
+ * @param run - the run.
+ * @param seconds - the seconds of game time.
+ * @param signal - cancels the wait.
+ * @returns how the wait went, or undefined for a game that ended meanwhile, whose end the result describes instead.
+ */
+async function waitAfterStart(run: GodotRun, seconds: number, signal: AbortSignal): Promise<StartWait | undefined> {
+  if (run.view().phase === 'paused') return { frames: 0, seconds: 0, timedOut: false, paused: true }
+  try {
+    const reply = await run.wait({ seconds }, signal)
+    return { frames: reply.frames, seconds: reply.seconds, timedOut: reply.timedOut, paused: false }
+  } catch (error) {
+    signal.throwIfAborted()
+    if (run.terminal) return undefined
+    throw error
+  }
+}
 
 /**
  * The tools that start and stop the Session's game.
@@ -28,7 +62,9 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
       name: 'godot_run',
       description: wording.run
         + 'Reports the window size, the renderer, and the errors and warnings logged while importing and starting. Pass screenshot to '
-        + 'see the game in the same call, after wait seconds of game time when it needs them to settle; then test with godot_play.',
+        + 'see the game in the same call, after wait seconds of game time when it needs them to settle; then test with godot_play. '
+        + 'A scene that tests the game by itself may print its results and quit: the call then returns what it printed, but not the '
+        + 'exit code it passed to quit().',
       parameters: {
         project: { type: 'string', description: 'Folder containing project.godot, relative to the working directory. Default: the nearest project.godot.' },
         scene: { type: 'string', description: 'res:// path of a scene to run instead of the main scene.' },
@@ -48,7 +84,11 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
             + '["--fixed-fps", "30"] makes every frame advance 1/30 s of game time however fast or slow it draws, so godot_record keeps every '
             + 'frame; --max-fps does not slow such a game. --time-scale speeds the game up or slows it down. Default: none.',
         },
-        wait: { type: 'number', description: 'Seconds of game time to let pass once the game runs, before the screenshot, such as for an intro or a camera move. Default: none.' },
+        wait: {
+          type: 'number',
+          description: 'Seconds of game time to let pass once the game runs, before the screenshot, such as for an intro, a camera move, or a test '
+            + 'scene, which ends the wait when it quits. Default: none.',
+        },
         screenshot: { type: 'boolean', description: 'Capture a screenshot once the game runs, after wait.' },
       },
       output: {
@@ -61,10 +101,10 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
             projectDir: STRING,
             projectName: { type: 'string' },
             scene: { type: 'string' },
-            width: INTEGER,
-            height: INTEGER,
-            renderer: STRING,
-            godot: STRING,
+            width: { type: 'integer', description: 'Absent, as height, renderer, and godot, when the game was stopped before it ran.' },
+            height: { type: 'integer' },
+            renderer: { type: 'string' },
+            godot: { type: 'string' },
             windowless: BOOLEAN,
             muted: BOOLEAN,
             web: { type: 'boolean' },
@@ -79,29 +119,38 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
               properties: { frames: INTEGER, seconds: NUMBER, timedOut: BOOLEAN, paused: BOOLEAN },
               description: 'The wait after the start; paused when the game was paused, so no game time passed.',
             },
+            ended: ENDED_SCHEMA,
+            ...PRINTED_SCHEMA,
             screenshot: SCREENSHOT_SCHEMA,
             screenshotError: { type: 'string' },
             ...DIGEST_SCHEMA,
           },
         },
         render: (_args, value) => {
-          const window = value.scale === undefined
-            ? `window ${value.width}x${value.height}`
-            : `window ${value.width}x${value.height} (the project's ${value.width / value.scale}x${value.height / value.scale} grown ${value.scale}x; pass width and height for another size)`
+          const web = value.web === true ? ' as on the Web' : ''
           const facts = [
             ...value.scene === undefined ? [] : [`scene ${value.scene}`],
-            window,
-            `renderer ${value.renderer}${value.web === true ? ' as on the Web' : ''}`,
-            `Godot ${value.godot}`,
+            ...describeWindow(value),
+            ...value.renderer === undefined ? [] : [`renderer ${value.renderer}${web}`],
+            ...value.godot === undefined ? [] : [`Godot ${value.godot}`],
             ...value.windowless ? ['windowless'] : [],
             ...value.muted ? ['muted'] : [],
             ...value.engineArgs === undefined ? [] : [`Godot options ${value.engineArgs.join(' ')}`],
             ...value.args === undefined ? [] : [`game arguments ${JSON.stringify(value.args)}`],
           ].join(', ')
           const name = value.projectName === undefined ? value.projectDir : `${value.projectName} (${value.projectDir})`
-          const issues = formatStartupIssues(value.issues, value.moreIssues, value.dropped !== undefined)
+          const issues = formatStartupIssues(value.issues, value.moreIssues, value.dropped !== undefined, value.ended !== undefined)
+          const { ended } = value
           return [
-            ...textResult(`The game is ${value.phase}: ${name}; ${facts}.`, issues, describeStartWait(value.waited), describeOutcome(value, 'the start'), formatDigest(value)),
+            ...textResult(
+              `${ended === undefined ? `The game is ${value.phase}` : 'The game started and has ended'}: ${name}${facts === '' ? '' : `; ${facts}`}.`,
+              ended === undefined ? '' : describeEnd(ended),
+              ended?.quit === true ? formatLastPrinted(value) : '',
+              issues,
+              describeStartWait(value.waited),
+              describeOutcome(value, 'the start'),
+              formatDigest(value),
+            ),
             ...value.screenshot === undefined ? [] : screenshotBlocks(value.screenshot),
           ]
         },
@@ -122,37 +171,26 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
             ...args.engine_args === undefined ? {} : { engineArgs: args.engine_args },
           }, exec.signal)
           await awaitStartupLogs(run, exec.signal)
-          const view = run.view()
+          const waited = args.wait === undefined || run.terminal ? undefined : await waitAfterStart(run, args.wait, exec.signal)
+          const shot = target === undefined || run.terminal ? {} : await screenshotAfter(target, session, run, exec.signal)
           const failure = await endedFailure(run, session)
           if (failure !== undefined) throw failure
-          let waited: StartWait | undefined
-          if (args.wait !== undefined) {
-            if (view.phase === 'paused') {
-              waited = { frames: 0, seconds: 0, timedOut: false, paused: true }
-            } else {
-              try {
-                const reply = await run.wait({ seconds: args.wait }, exec.signal)
-                waited = { frames: reply.frames, seconds: reply.seconds, timedOut: reply.timedOut, paused: false }
-              } catch (error) {
-                exec.signal.throwIfAborted()
-                throw (await endedFailure(run, session)) ?? error
-              }
-            }
-          }
-          const shot = target === undefined ? {} : await screenshotAfter(target, session, run, exec.signal)
+          const ended = await gameEnd(run, session)
           // The issues include what the game logged during the wait and the screenshot, such as a long first frame.
           const issues = await startupIssues(run, session)
-          // A started run that has not ended connected once, so the game reported its window, renderer, and version.
+          const view = run.view()
+          const printed = ended === undefined
+            ? {}
+            : printedFields(lastPrintedLines(run.logs.filter(isPrintedEntry), ENDED_PRINTED.lines, ENDED_PRINTED.chars))
           return {
             runId: view.runId,
             phase: view.phase,
             projectDir: view.projectDir,
             ...view.projectName === undefined ? {} : { projectName: view.projectName },
             ...view.scene === undefined ? {} : { scene: view.scene },
-            width: view.width as number,
-            height: view.height as number,
-            renderer: view.renderer as string,
-            godot: run.godotVersion as string,
+            ...view.width === undefined || view.height === undefined ? {} : { width: view.width, height: view.height },
+            ...view.renderer === undefined ? {} : { renderer: view.renderer },
+            ...run.godotVersion === undefined ? {} : { godot: run.godotVersion },
             windowless: view.windowless,
             muted: view.muted,
             ...view.launch.web === true ? { web: true } : {},
@@ -162,7 +200,9 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
             issues: issues.entries,
             moreIssues: issues.more,
             ...waited === undefined ? {} : { waited },
-            ...shot,
+            ...ended === undefined ? {} : { ended },
+            ...printed,
+            ...target !== undefined && ended !== undefined && !('screenshot' in shot) ? { screenshotError: 'the game had ended' } : shot,
           }
         // The start lists the run's errors and warnings itself, so a clean report would only repeat it.
         }, { clean: false })

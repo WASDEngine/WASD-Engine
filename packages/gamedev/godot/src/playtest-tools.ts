@@ -7,7 +7,7 @@
  */
 import type { Buffer } from 'node:buffer'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { defineTool, ToolArgsError, type InferValue, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { defineTool, ToolArgsError, validateArgs, type InferValue, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { untilAborted } from './abort.ts'
 import { namedScreenshotFiles, SHOT_NAME, type CaptureFile } from './captures.ts'
@@ -22,24 +22,28 @@ import { GodotCodeError, MAX_INPUT_EVENTS, type BusyFrame, type GodotRun, type L
 import type { GodotSession } from './runs.ts'
 import { captureScreenshot, type ScreenshotTaker } from './screenshot-capture.ts'
 import {
-  awaitStartupLogs, BOOLEAN, DIGEST_SCHEMA, endedFailure, EVENT_SCHEMA, IMAGE_OBJECT, INTEGER, invoke, NUMBER, PRINTED_SCHEMA,
-  PERFORMANCE_SECONDS, VIEW_SIZE, REPORTED_ENTRY_SCHEMA, SCREENSHOT_SCHEMA, startupIssues, STARTUP_LOG_WINDOW_MS, STRING,
-  windowEvents, windowRegion, type ScreenshotValue,
+  awaitStartupLogs, BOOLEAN, clamp, DIGEST_SCHEMA, endedFailure, EVENT_SCHEMA, gameEnd, IMAGE_OBJECT, INTEGER, invoke, launchRequest,
+  NUMBER, PERFORMANCE_SECONDS, PRINTED_SCHEMA, VIEW_SIZE, REPORTED_ENTRY_SCHEMA, SCREENSHOT_SCHEMA, startupIssues, STARTUP_LOG_WINDOW_MS,
+  STRING, windowEvents, windowRegion, type ScreenshotValue,
 } from './tool-parts.ts'
 import {
-  clip, describeScreenshot, formatDigest, formatStartupIssues, imageBlocks, MESSAGE_CHARS, point, screenshotBlocks, textResultWithin,
+  clip, describeEnd, describeScreenshot, formatDigest, formatStartupIssues, imageBlocks, MESSAGE_CHARS, point, screenshotBlocks,
+  textResultWithin,
 } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
-import type { GodotLogEntry, GodotRunLaunch, GodotRunRequest } from './types.ts'
+import type { GodotLogEntry } from './types.ts'
 
 /** Most steps of one call. */
-const MAX_STEPS = 32
+const MAX_STEPS = 128
 
 /** Most shots of one call. */
 const MAX_SHOTS = 16
 
 /** Default, shortest, and longest real seconds that the steps of one call may take. */
 const PLAY_SECONDS = { default: 120, min: 5, max: 600 } as const
+
+/** Real seconds that the steps of a call without a time limit of its own may take besides their waits and measurements. */
+const SPARE_SECONDS = 60
 
 /** Most lines that a step's result quotes of what the game printed during the step. */
 const STEP_PRINTED_LINES = 10
@@ -122,7 +126,7 @@ const STEP_SCHEMA = {
       description: 'Seconds of game time to let pass after the action; real seconds while the game is paused. Engine.time_scale, set in a code step, '
         + 'shortens it. Default: 0, or 2 frames before a shot.',
     },
-    shot: { type: 'string', description: 'Take a screenshot after the wait; a short label for it in the result.' },
+    shot: { oneOf: [{ type: 'string' }, { type: 'boolean' }], description: 'Take a screenshot after the wait: a short label for it in the result, or true.' },
     region: REGION_SCHEMA,
     save: {
       type: 'string',
@@ -132,13 +136,17 @@ const STEP_SCHEMA = {
   },
 } as const
 
+/** A step as the call gives it. */
 type StepArgs = InferValue<typeof STEP_SCHEMA>
 
-/** The fields of a step that act on the game. */
-const ACTION_FIELDS = ['code', 'events', 'click', 'measure'] as const
+/** A step, or the part of one that holds one of its several actions or waits, whose shot has its label. */
+type StepPart = Omit<StepArgs, 'shot'> & { readonly shot?: string }
 
-/** The fields of a step; `label`, with which some calls say what a step is for, changes nothing. */
-const STEP_FIELDS: readonly string[] = [...Object.keys(STEP_SCHEMA.properties), 'label']
+/** The fields of a step that act on the game. */
+const ACTION_FIELDS: readonly string[] = ['code', 'events', 'click', 'measure']
+
+/** A further action or wait of a step, such as `code2` or `wait_after`, which calls give beside the first. */
+const FURTHER_FIELD = /^(code|events|click|measure|wait)_?(?:\d+|after)$/u
 
 /** The control that a click aimed at, in a step's result value. */
 const CONTROL_SCHEMA = {
@@ -217,6 +225,7 @@ const PLAY_OUTPUT_SCHEMA = {
     issues: { type: 'array', items: REPORTED_ENTRY_SCHEMA, description: 'Errors and warnings logged while importing and starting.' },
     moreIssues: { type: 'integer' },
     loadFailed: { type: 'boolean', description: 'Whether the game failed to load a script as it started, so that no step ran.' },
+    leftOut: { type: 'array', items: { type: 'string' }, description: 'Names of the fields that no step has, which the call left out.' },
     stepCount: INTEGER,
     steps: { type: 'array', items: STEP_RESULT_SCHEMA, required: true },
     stop: {
@@ -294,66 +303,124 @@ interface PlayStep {
   readonly shot?: PlannedShot
 }
 
+/** The value of a step's field, by the field's name. */
+type StepEntry = readonly [field: string, value: unknown]
+
 /**
- * Whether an action of a step holds nothing, as in a call that fills in every field.
- * @param step - the step, which gives the action.
- * @param field - the action's field.
- * @returns true for blank code, an empty list of events, a click on a blank name, and a measurement of 0 seconds.
+ * Whether an action or a shot of a step holds nothing, as in a call that fills in every field.
+ * @param value - the value of the field.
+ * @returns true for blank code, a blank name, an empty list of events, and a measurement of 0 seconds.
  */
-function isEmptyAction(step: StepArgs, field: typeof ACTION_FIELDS[number]): boolean {
-  const value = step[field]
-  if (typeof value === 'number') return value === 0
-  return typeof value === 'string' ? value.trim() === '' : value?.length === 0
+function isEmpty(value: unknown): boolean {
+  if (typeof value === 'string') return value.trim() === ''
+  return value === 0 || (Array.isArray(value) && value.length === 0)
 }
 
 /**
- * The parts of a step, which run one after another. A step with one action, or none, is one part: the action, then the
- * wait, then the shot. A step with several has a part for each, in the order in which it gives them, with its wait
- * where it gives it, its replay beside the events, and its shot after the last. An empty action counts as none, unless
- * the step gives nothing else.
+ * Read a step's fields in the schema's words: the further actions and waits of {@link FURTHER_FIELD} under the name of the
+ * first, a shot by its label, and a saved shot's name without what such a name cannot have. Empty fields and a shot of
+ * false count as not given, unless the step gives nothing else.
  * @param step - the step as the call gives it.
+ * @param number - the step's number in the call, from 1.
+ * @returns the fields that say what the step does, in the order given, and those that no step has.
+ */
+function readStep(step: StepArgs, number: number): { readonly fields: StepEntry[]; readonly foreign: StepEntry[] } {
+  const entries = Object.entries(step).map(([name, value]): StepEntry => {
+    const field = name.trim()
+    return [FURTHER_FIELD.exec(field)?.[1] ?? field, value]
+  })
+  const label = entries.find(([field, value]) => field === 'label' && typeof value === 'string' && !isEmpty(value))?.[1]
+  const given = entries.filter(([field, value]) => field !== 'label' && !(field === 'shot' && value === false))
+    .map(([field, value]): StepEntry => field === 'shot' && value === true ? [field, label ?? `step ${number}`] : [field, value])
+  const known = given.filter(([field]) => Object.hasOwn(STEP_SCHEMA.properties, field))
+  const filled = known.filter(([field, value]) => !((ACTION_FIELDS.includes(field) || field === 'shot' || field === 'save') && isEmpty(value)))
+  const fields = filled.some(([field]) => ACTION_FIELDS.includes(field) || field === 'wait' || field === 'shot' || field === 'save') ? filled : known
+  return {
+    fields: fields.map(([field, value]): StepEntry => field === 'save' && typeof value === 'string' ? [field, savedName(value)] : [field, value]),
+    foreign: given.filter(([field]) => !Object.hasOwn(STEP_SCHEMA.properties, field)),
+  }
+}
+
+/**
+ * The name under which a shot is saved.
+ * @param save - the name as the call gives it, which may be a path or hold characters that the name cannot.
+ * @returns the name without folders and an image's ending, with `_` for what it cannot hold, cut to its longest length;
+ *   empty when nothing of it is left.
+ */
+function savedName(save: string): string {
+  const file = save.split(/[\\/]/u).at(-1) as string
+  return file.trim().replace(/\.(?:png|jpe?g|webp)$/iu, '').replace(/[^A-Za-z0-9_-]+/gu, '_').slice(0, 64)
+}
+
+/**
+ * The parts of a step, which run one after another. A step with one action and one wait at most is one part: the action,
+ * then the wait, then the shot. Any other has a part for each action, in the order in which it gives them, with a wait
+ * after the action before it, its replay beside the events, and its shot after the last.
+ * @param fields - the step's fields, in the order given.
  * @returns the parts, at least one.
  */
-function stepParts(step: StepArgs): StepArgs[] {
-  const actions = ACTION_FIELDS.filter(field => step[field] !== undefined)
-  const filled = actions.filter(field => !isEmptyAction(step, field))
-  const nothing = filled.length === 0 && step.wait === undefined && step.shot === undefined && step.save === undefined
-  const empty = new Set<string>(nothing ? [] : actions.filter(field => !filled.includes(field)))
-  const fields = Object.entries(step).filter(([field]) => !empty.has(field))
-  if (filled.length < 2) return [Object.fromEntries(fields)]
-  const parts: Array<typeof fields> = [[]]
-  const shot: typeof fields = []
+function stepParts(fields: readonly StepEntry[]): StepPart[] {
+  const count = (names: readonly string[]): number => fields.filter(([field]) => names.includes(field)).length
+  if (count(ACTION_FIELDS) < 2 && count(['wait']) < 2) return [Object.fromEntries(fields)]
+  const parts: StepEntry[][] = [[]]
+  const shot: StepEntry[] = []
   const replay = fields.find(([field]) => field === 'replay')
   for (const entry of fields) {
     if (entry === replay) continue
-    const isAction = ACTION_FIELDS.some(field => field === entry[0])
-    if (isAction && parts.at(-1)?.length !== 0) parts.push([])
-    const into = isAction || entry[0] === 'wait' ? parts.at(-1) : shot
-    into?.push(entry)
+    const last = parts.at(-1) as StepEntry[]
+    if (ACTION_FIELDS.includes(entry[0]) ? last.length > 0 : entry[0] === 'wait' && last.some(([field]) => field === 'wait')) parts.push([entry])
+    else if (ACTION_FIELDS.includes(entry[0]) || entry[0] === 'wait') last.push(entry)
+    else shot.push(entry)
   }
   // Without events, the replay stays with the shot, for the check to name.
   if (replay !== undefined) (parts.find(part => part.some(([field]) => field === 'events')) ?? shot).push(replay)
-  return parts.map((part, index) => Object.fromEntries(index === parts.length - 1 ? [...part, ...shot] : part) as StepArgs)
+  return parts.map((part, index) => Object.fromEntries(index === parts.length - 1 ? [...part, ...shot] : part) as StepPart)
+}
+
+/** The checked steps of a call. */
+interface CheckedSteps {
+  /** The steps, one with several actions or waits as its parts. */
+  readonly steps: readonly PlayStep[]
+  /** The names of the fields that no step has, which the call leaves out. */
+  readonly leftOut: readonly string[]
+  /** The longest time limit that a step gives, which is the call's to give; 0 without one. */
+  readonly seconds: number
 }
 
 /**
  * Check the steps of a call before the game is touched.
  * @param steps - the call's steps.
- * @returns the checked steps, a step with several actions as its parts.
- * @throws {ToolArgsError} that names the step and what is wrong with it.
+ * @returns the checked steps, and what else they give.
+ * @throws {ToolArgsError} that names the step and what is wrong with it; also for a field that no step has in a step
+ *   without an action or a shot, since the field may say what the step was to do.
  */
-function checkSteps(steps: readonly StepArgs[]): PlayStep[] {
+function checkSteps(steps: readonly StepArgs[]): CheckedSteps {
   if (steps.length < 1 || steps.length > MAX_STEPS) throw new ToolArgsError([`steps must hold 1 to ${MAX_STEPS} steps.`])
   // The saves by their names in lower case, since the screenshots folder may be on a file system that ignores case.
   const saves = new Map<string, string>()
+  const leftOut = new Set<string>()
+  let seconds = 0
   let shots = 0
-  const numbered = steps.flatMap((step, index) => stepParts(step).map(part => ({ step: part, number: index + 1 })))
-  return numbered.map(({ step, number }): PlayStep => {
-    const name = `step ${number}`
-    const foreign = Object.keys(step).find(field => !STEP_FIELDS.includes(field))
-    if (foreign !== undefined) {
-      throw new ToolArgsError([`${name}: a step has no field ${JSON.stringify(foreign)}; it takes ${Object.keys(STEP_SCHEMA.properties).join(', ')}.`])
+  const numbered = steps.flatMap((step, index) => {
+    const number = index + 1
+    const { fields, foreign } = readStep(step, number)
+    const others = foreign.filter(([field, value]) => {
+      if (field !== 'timeout_seconds' || typeof value !== 'number') return true
+      seconds = Math.max(seconds, value)
+      return false
+    })
+    if (others.length > 0 && !fields.some(([field]) => ACTION_FIELDS.includes(field) || field === 'shot' || field === 'save')) {
+      const field = JSON.stringify((others[0] as StepEntry)[0])
+      throw new ToolArgsError([`step ${number}: a step has no field ${field}; it takes ${Object.keys(STEP_SCHEMA.properties).join(', ')}.`])
     }
+    for (const [field] of others) leftOut.add(field)
+    return stepParts(fields).map(part => ({ step: part, number }))
+  })
+  const checked = numbered.map(({ step, number }): PlayStep => {
+    const name = `step ${number}`
+    // A further action has passed no check of its type yet.
+    const mistyped = validateArgs(STEP_SCHEMA.properties, step)
+    if (mistyped.length > 0) throw new ToolArgsError(mistyped.map(violation => `${name}: ${violation}`))
     if (step.replay !== undefined && step.events === undefined) throw new ToolArgsError([`${name}: replay needs events.`])
     let action: PlayAction | undefined
     if (step.measure !== undefined) {
@@ -429,6 +496,19 @@ function checkSteps(steps: readonly StepArgs[]): PlayStep[] {
     }
     return { number, ...action === undefined ? {} : { action }, wait, shot }
   })
+  return { steps: checked, leftOut: [...leftOut], seconds }
+}
+
+/**
+ * The seconds that the steps of a call take by themselves: their waits, those between their events, and their measurements.
+ * @param steps - checked steps.
+ * @returns the seconds.
+ */
+function plannedSeconds(steps: readonly PlayStep[]): number {
+  return steps.reduce((sum, { action, wait }) => {
+    if (action?.kind === 'measure') return sum + wait + action.seconds
+    return sum + wait + (action?.kind === 'events' ? action.events.reduce((waits, event) => waits + (event.wait ?? 0), 0) : 0)
+  }, 0)
 }
 
 /** How a call began: the game it plays and whether it started, restarted, or kept it. */
@@ -440,21 +520,6 @@ interface PlayStart {
   readonly phase?: string
   /** The files that changed since the game started, when the call knows them. */
   readonly changed?: { readonly paths: readonly string[]; readonly more: number }
-}
-
-/**
- * The launch options of a run, as a request that starts the game again with them.
- * @param launch - what the run was launched with.
- * @returns the scene, size, renderer, and arguments of the request.
- */
-function launchRequest(launch: GodotRunLaunch): Omit<GodotRunRequest, 'project' | 'muted'> {
-  return {
-    ...launch.scene === undefined ? {} : { scene: launch.scene },
-    ...launch.width === undefined || launch.height === undefined ? {} : { width: launch.width, height: launch.height },
-    ...launch.web === true ? { web: true } : {},
-    ...launch.args === undefined ? {} : { args: launch.args },
-    ...launch.engineArgs === undefined ? {} : { engineArgs: launch.engineArgs },
-  }
 }
 
 /**
@@ -1023,7 +1088,9 @@ function describeStop(value: PlayValue): string {
       return rest === '' ? '' : `The steps stopped at step ${stop.step}${rest}.`
     case 'ended': {
       const phase = stop.phase === undefined ? '' : ` (${stop.phase})`
-      return `The game ended during step ${stop.step}${phase}${rest}.${stop.message === undefined ? '' : `\n${stop.message}`}`
+      // A game that ended right after its start took no step.
+      const when = value.steps.length === 0 ? `before step ${stop.step}${phase}; ${notRun(stop.step, count)}` : `during step ${stop.step}${phase}${rest}`
+      return `The game ended ${when}.${stop.message === undefined ? '' : `\n${stop.message}`}`
     }
     case 'time':
       if (stop.partly === true) return `The time limit of ${value.timeoutSeconds} s for the steps passed during step ${stop.step}${rest}.`
@@ -1097,7 +1164,10 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
           description: 'true restarts the game first; false keeps it running, unless it is still stuck in the frame in which an earlier call\'s time '
             + 'limit passed. Default: restart only when a project file changed since the game started, or start it when none runs.',
         },
-        timeout_seconds: { type: 'number', description: 'Real seconds for all steps; the steps stop when they pass. Default: 120.' },
+        timeout_seconds: {
+          type: 'number',
+          description: `Real seconds for all steps, at most ${PLAY_SECONDS.max}; the steps stop when they pass. Default: ${PLAY_SECONDS.default}, or more when their waits need it.`,
+        },
       },
       output: {
         schema: PLAY_OUTPUT_SCHEMA,
@@ -1107,6 +1177,7 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
             ...value.issues === undefined || value.issues.length === 0 ? [] : [formatStartupIssues(value.issues, value.moreIssues ?? 0)],
             ...value.steps.map((step, index) => describePlayStep(step, value.steps[index - 1])),
             describeStop(value),
+            ...value.leftOut === undefined ? [] : [`Left out, since no step has such a field: ${value.leftOut.map(field => JSON.stringify(field)).join(', ')}.`],
           ].filter(line => line !== '').join('\n')
           const image = describePlayImage(value)
           const digest = formatDigest(value)
@@ -1121,12 +1192,10 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
         },
       },
       async execute(args, exec) {
-        const steps = checkSteps(args.steps)
+        const { steps, leftOut, seconds: stepSeconds } = checkSteps(args.steps)
         const stepCount = args.steps.length
-        const seconds = args.timeout_seconds ?? PLAY_SECONDS.default
-        if (!(seconds >= PLAY_SECONDS.min && seconds <= PLAY_SECONDS.max)) {
-          throw new ToolArgsError([`timeout_seconds must be from ${PLAY_SECONDS.min} to ${PLAY_SECONDS.max}.`])
-        }
+        const asked = args.timeout_seconds ?? Math.max(PLAY_SECONDS.default, plannedSeconds(steps) + SPARE_SECONDS)
+        const seconds = clamp(Math.max(asked, stepSeconds), PLAY_SECONDS.min, PLAY_SECONDS.max)
         const saves = steps.flatMap(step => step.shot?.save === undefined ? [] : [step.shot.save])
         const shotCount = steps.filter(step => step.shot !== undefined).length
         const ranges: StepRange[] = []
@@ -1154,7 +1223,12 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
           }
           const base: PlayValue = {
             ...startValue(begun, run, stepCount, seconds),
+            ...leftOut.length === 0 ? {} : { leftOut: [...leftOut] },
             ...issues === undefined ? {} : { issues: issues.entries, ...issues.more > 0 ? { moreIssues: issues.more } : {} },
+          }
+          const ended = await gameEnd(run, session)
+          if (ended !== undefined) {
+            return { ...base, stop: { step: (steps[0] as (typeof steps)[number]).number, why: 'ended', phase: run.view().phase, message: describeEnd(ended) } }
           }
           // A script that only the import step failed to load, such as an editor plugin's, leaves the game itself running.
           if (begun.start !== 'kept' && run.logs.filter(isReportedEntry)

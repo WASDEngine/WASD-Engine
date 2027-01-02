@@ -82,9 +82,9 @@ describe('configuration', () => {
       runtimePlatforms: ['darwin-arm64', 'linux-x64', 'win32-x64'],
       libgodotPath: '', runnerPath: '', streamFps: 30, streamQuality: 0.9, streamLossless: true, streamMaxWidth: 1280,
       importBeforeRun: true, importTimeoutMs: 180_000, startTimeoutMs: 60_000, requestTimeoutMs: 15_000, busyTimeoutMs: 120_000,
-      stopGraceMs: 3000, processOutputBytes: 1024 * 1024, maxLogEntries: 5000, maxRuns: 4, runMemoryBytes: 8 * 1024 ** 3, runCores: 4,
-      idleRunStopMs: 60_000, runSlotWaitMs: 120_000, maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20,
-      maxHeadlessProcesses: 2, minAvailableMemoryBytes: 1024 ** 3, memoryWaitMs: 60_000, memoryRecheckMs: 1000, hiddenFps: 10,
+      stopGraceMs: 3000, processOutputBytes: 1024 * 1024, maxLogEntries: 5000, maxRuns: 8, runMemoryBytes: 4 * 1024 ** 3, runCores: 2,
+      idleRunStopMs: 60_000, runSlotWaitMs: 600_000, maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20,
+      maxHeadlessProcesses: 2, minAvailableMemoryBytes: 512 * 1024 ** 2, memoryWaitMs: 60_000, memoryRecheckMs: 1000, hiddenFps: 10,
       hiddenDelayMs: 30_000, agentRunsMuted: true,
       minWindowHeight: 720, recordQuality: 0.92, recordBufferBytes: 1024 ** 3, maxVideoBytes: 4 * 1024 ** 3,
       webTemplateArchiveUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/web-template-4.8-wasd.1/web-template-4.8-wasd.1.tpz',
@@ -245,7 +245,7 @@ posix('Remote', () => {
     // A game that needs all of the computer's memory leaves room for one, whatever maxRuns allows.
     const c = await setup({ config: { maxRuns: 16, runMemoryBytes: totalmem() } })
     await c.godot.run(OWNER, {}, signal)
-    await expectRemote(c.godot.run(SessionId('other'), {}, signal), 'godot/too-many-runs', '1 game already runs, as many as this computer runs at once')
+    await expectRemote(c.godot.run(SessionId('other'), {}, signal), 'godot/too-many-runs', 'This computer runs at most 1 game at once, and games of other Sessions leave no room for this one')
   })
 
   it('starts no game while the computer has less memory available than a start needs, after an agent\'s start waited', async () => {

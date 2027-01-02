@@ -1,8 +1,9 @@
 /**
  * `build_models` of the Blender server: build a batch of 3D models from Python scripts that make each model with the
- * `wasd_model` library, and finish every model the same way. The tool checks the paths, writes one spec JSON per model
- * under `models/` in `dataRoot`, and runs `py/wasd_build_model.py` once per model in a single call of the server's
- * script runs, so the runs of every agent's calls share the server's run slots. Each run starts from an empty scene,
+ * `wasd_model` library, and finish every model the same way. The tool checks the paths, saves the scripts that the call
+ * gives as code as files ({@link saveScripts}), writes one spec JSON per model under `models/` in `dataRoot`, and runs
+ * `py/wasd_build_model.py` once per model in a single call of the server's script runs, so the runs of every agent's
+ * calls share the server's run slots. Each run starts from an empty scene,
  * runs the model's script, and finishes the model with `wasd_model.finish`: it bakes the materials into one atlas,
  * exports the .glb, saves the .blend with the measurements as JSON beside it, and puts `report.json` and the JPEG
  * picture `picture.jpg` into the run's `files` folder, all of these files or none; a run whose script or finishing
@@ -26,16 +27,17 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload, SCRIPT_ERROR } from '@deepseek-ai/dsh-app-mcp'
 import type { AppTool, AppToolDependencies, AppToolImage } from '@deepseek-ai/dsh-app-mcp'
 import { markSheetsFolder, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { MIN_MODEL_TIMEOUT_MS } from './environment.ts'
+import { ignoreSources, isCode, isFile, projectOf, saveScripts, scriptFile, SOURCES_FOLDER, stem } from './model-scripts.ts'
 import type { ModelHandOvers } from './model-uploads.ts'
-import { fileArgument } from './paths.ts'
-import type { BlenderScripts, ScriptCallReport, ScriptRunReport } from './scripts.ts'
+import { fileArgument, scriptArgument } from './paths.ts'
+import { BlenderScriptError, type BlenderScripts, type ScriptCallReport, type ScriptRunReport } from './scripts.ts'
 import type { BlenderServerOptions } from './types.ts'
 
 /** The build driver in `py/`, which a packaged Desktop app keeps inside `app.asar`; runs use its copy under `dataRoot`. */
@@ -91,7 +93,7 @@ function buildModelsInput(maxTimeoutSeconds: number, defaultTimeoutSeconds: numb
   const minTimeoutSeconds = MIN_MODEL_TIMEOUT_MS / 1000
   return {
     models: z.array(z.object({
-      script: fileArgument('The model\'s Python script.', '.py'),
+      script: scriptArgument('The path of the model\'s Python script, a .py file.'),
       glb: fileArgument('The .glb file to write; its name without .glb is the model\'s name.', '.glb'),
       blend: fileArgument('The .blend file to save; default: the script\'s path ending in .blend. The measurements go beside it as .json.', '.blend')
         .optional(),
@@ -123,11 +125,6 @@ export interface PlannedModel {
   readonly args: readonly string[]
   /** Whether the run may replace a .glb or .blend that the measurements do not show a build wrote. */
   readonly replace: boolean
-}
-
-/** A path without its extension, as the paths of a model's files derive from each other. */
-function stem(path: string): string {
-  return path.slice(0, path.length - extname(path).length)
 }
 
 /**
@@ -182,23 +179,20 @@ export function earlierFiles(models: readonly PlannedModel[], sheetWith: readonl
 
 /**
  * Check that the scripts exist, and find the `sheet_with` files of earlier calls that do not, which the sheet leaves out.
- * @param models - the call's models.
+ * @param scripts - the files of the scripts that the call gave as paths.
  * @param sheetWith - the `.glb` files of earlier calls that the sheet shows.
  * @returns the `sheet_with` files that do not exist, each once, in the order given.
- * @throws Error that lists the missing scripts.
+ * @throws {BlenderScriptError} that lists the missing scripts.
  */
-async function checkFiles(models: readonly PlannedModel[], sheetWith: readonly string[]): Promise<string[]> {
+async function checkFiles(scripts: readonly string[], sheetWith: readonly string[]): Promise<string[]> {
   const missing = async (paths: readonly string[]): Promise<string[]> => {
     const found = await Promise.all(paths.map(isFile))
     return [...new Set(paths.filter((_path, index) => !found[index]))]
   }
-  const scripts = await missing(models.map(model => model.script))
-  if (scripts.length > 0) throw new Error(`These scripts do not exist: ${scripts.join(', ')}.`)
+  const gone = await missing(scripts)
+  if (gone.length > 0) throw new BlenderScriptError(`These scripts do not exist: ${gone.join(', ')}.`)
   return await missing(sheetWith)
 }
-
-/** The folder of a game project, under its root, that keeps the copies of {@link keepSources}, one folder per script folder. */
-export const SOURCES_FOLDER = ['assets', 'blend'] as const
 
 /**
  * The file of a game project, under its root, in which {@link keepSources} records the copies it made: in `copies`, the
@@ -237,35 +231,10 @@ export function importedModules(text: string): string[] {
   return [...names]
 }
 
-/** Whether a path names an existing file; a path that cannot be read names none. */
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile()
-  } catch {
-    // A missing or unreadable path is no file.
-    return false
-  }
-}
-
 /** Whether `path` lies inside `folder`, below it rather than at it. */
 function within(folder: string, path: string): boolean {
   const rest = relative(folder, path)
   return rest !== '' && !rest.startsWith('..') && !isAbsolute(rest)
-}
-
-/**
- * The game project that holds a file: the nearest folder above it that has a `project.godot` file.
- * @param file - an absolute path.
- * @returns the project's folder, or undefined when no folder above the file has one.
- */
-async function projectOf(file: string): Promise<string | undefined> {
-  let folder = dirname(resolve(file))
-  for (;;) {
-    if (await isFile(join(folder, 'project.godot'))) return folder
-    const parent = dirname(folder)
-    if (parent === folder) return undefined
-    folder = parent
-  }
 }
 
 /**
@@ -602,8 +571,7 @@ export async function keepSources(models: readonly PlannedModel[], outcomes: rea
         continue
       }
       await mkdir(folder, { recursive: true })
-      // An existing .gdignore, empty or not, stays as the user made it.
-      if (!await isFile(join(sources, '.gdignore'))) await writeFile(join(sources, '.gdignore'), '')
+      await ignoreSources(sources)
       const placed = new Map<string, string>()
       let changed: string[]
       try {
@@ -775,6 +743,8 @@ export interface BuildSummary {
   readonly absent?: readonly string[] | undefined
   /** The copies of the sources of models built from scripts outside their game project. */
   readonly kept?: KeptSources | undefined
+  /** The files of the scripts that the call gave as code. */
+  readonly saved?: readonly string[] | undefined
 }
 
 /**
@@ -905,6 +875,10 @@ export function buildModelsText(outcomes: readonly ModelOutcome[], summary: Buil
   if (built.length > 0) {
     closing.push('Each .glb is at its glb path; its .blend is at its blend path, by default beside the script, with a .json of these '
       + 'measurements beside it.')
+  }
+  const saved = summary.saved ?? []
+  if (saved.length > 0) {
+    closing.push(`The code given as script is saved in ${saved.join(', ')}: to change a model, edit its file there and pass the file's path as script.`)
   }
   const { kept } = summary
   if (kept !== undefined && kept.folders.length > 0) {
@@ -1075,11 +1049,13 @@ export function buildModelsTool(
     input: buildModelsInput(maxTimeoutSeconds, defaultTimeoutSeconds),
     async run(args, signal) {
       const started = Date.now()
-      const models = planModels(args)
+      const files = await Promise.all(args.models.map(scriptFile))
+      const models = planModels({ models: args.models.map((model, index) => ({ ...model, script: files[index] as string })) })
       const listed = args.sheet_with ?? []
       if (args.sheet === undefined && listed.length > 0) throw new Error('sheet_with adds models to the sheet: set sheet too.')
       const earlier = earlierFiles(models, listed)
-      const absent = await checkFiles(models, earlier)
+      const absent = await checkFiles(args.models.flatMap(({ script }) => isCode(script) ? [] : [script]), earlier)
+      const saved = await saveScripts(args.models, files)
       const sheetWith = earlier.filter(glb => !absent.includes(glb))
       const timeoutMs = (args.timeout_seconds ?? defaultTimeoutSeconds) * 1000
       const driver = await materializePayload(BUILD_MODEL_SCRIPT, dependencies.dataRoot)
@@ -1135,7 +1111,7 @@ export function buildModelsTool(
           if (made.image !== undefined) images.push(made.image)
         }
         const callSeconds = Math.round(dependencies.maxTimeoutMs / 1000)
-        const summary = { durationMs: Date.now() - started, parallel: batch.parallel, callSeconds, pictures, sheet, absent, kept }
+        const summary = { durationMs: Date.now() - started, parallel: batch.parallel, callSeconds, pictures, sheet, absent, kept, saved }
         const text = buildModelsText(outcomes, summary)
         const result = { text: [...batch.notes, text].join('\n\n'), images }
         if (outcomes.some(outcome => outcome.status === 'built')) return result

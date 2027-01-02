@@ -6,7 +6,7 @@ import { expect, it } from 'vitest'
 import { z } from 'zod'
 import { ModelHandOvers } from '../src/model-uploads.ts'
 import { SourceCopies } from '../src/models.ts'
-import { PATH_ARGUMENTS, PATH_MAX } from '../src/paths.ts'
+import { PATH_ARGUMENTS, PATH_MAX, SCRIPT_MAX } from '../src/paths.ts'
 import { blenderTools } from '../src/tools.ts'
 
 const unused = (): Promise<never> => Promise.reject(new Error('no tool runs in this spec'))
@@ -29,7 +29,7 @@ interface Schema {
 
 /** Collect the names of the arguments that hold a path or a list of them, and those of every other text, below `schema`. */
 function texts(schema: Schema, name: string, paths: Set<string>, others: Set<string>): void {
-  if (schema.type === 'string') (schema.minLength === 1 && schema.maxLength === PATH_MAX ? paths : others).add(name)
+  if (schema.type === 'string') (schema.minLength === 1 && (schema.maxLength === PATH_MAX || schema.maxLength === SCRIPT_MAX) ? paths : others).add(name)
   if (schema.items !== undefined) texts(schema.items, name, paths, others)
   for (const [key, property] of Object.entries(schema.properties ?? {})) texts(property, key, paths, others)
 }

@@ -29,6 +29,9 @@ const ASSEMBLY_MARK = `${METAHUMANS}/Aria/.wasd-unfinished`
 const HALF_ASSEMBLY = { [ASSEMBLY_MARK]: '', [`${METAHUMANS}/Aria/Common/Skin.uasset`]: 'half' }
 const UNSAVED = { get_dirty_map_packages: { value: true } }
 
+/** How the code that the editor gets holds the arguments of a script: as JSON in a Python string, in the source that the code compiles. */
+const passed = (args: readonly unknown[]): string => JSON.stringify(JSON.stringify(JSON.stringify(args))).slice(1, -1)
+
 async function creator(made: Studio, descriptor: string | Uint8Array = '{}'): Promise<string> {
   await writeFiles(made.work, { [PROJECT]: descriptor })
   await writeFiles(made.engine.root, CREATOR_FILES)
@@ -74,7 +77,7 @@ describe('game_create_human in Unreal', () => {
     expect(await create(made, path)).toEqual(MESH)
     const [request] = await made.requests('eval')
     expect(request).toMatchObject({ levelChanges: false })
-    expect(request?.code).toContain(JSON.stringify(JSON.stringify([HUMAN, path, basename(MARK)])))
+    expect(request?.code).toContain(passed([HUMAN, path, basename(MARK)]))
     expect(request?.code).toContain('task.automated = True')
     const args = (await made.records()).find(({ program }) => program === 'UnrealEditor-Cmd')?.args
     expect(args).toContain('-AgentMode')
@@ -154,8 +157,8 @@ describe('game_create_human in Unreal', () => {
       '-AgentMode', '-unattended', '-EnablePlugins=MetaHumanCharacter', '-NoMetaHumanAccountPortalLoginFallback',
     ]))
     const script = (await made.requests('eval'))[0]?.code
-    expect(script).toContain('scope["create_human"]')
-    expect(script).toContain(JSON.stringify(JSON.stringify([HUMAN, false, basename(MARK)])))
+    expect(script).toContain('scope[\\"create_human\\"]')
+    expect(script).toContain(passed([HUMAN, false, basename(MARK)]))
   })
 
   it('restarts an ordinary editor with Creator only when it can leave the project safely', async () => {
@@ -175,8 +178,8 @@ describe('game_create_human in Unreal', () => {
     expect(await create(made)).toEqual(OUTPUT)
     expect(cloud).toHaveBeenCalledTimes(2)
     const requests = (await made.requests('eval')).filter(({ code }) => String(code).includes('def create_human'))
-    expect(requests[0]?.code).toContain(JSON.stringify(JSON.stringify([HUMAN, true, basename(MARK)])))
-    expect(requests[1]?.code).toContain(JSON.stringify(JSON.stringify([HUMAN, false, basename(MARK)])))
+    expect(requests[0]?.code).toContain(passed([HUMAN, true, basename(MARK)]))
+    expect(requests[1]?.code).toContain(passed([HUMAN, false, basename(MARK)]))
     const launches = (await made.records()).filter(({ program }) => program === 'UnrealEditor-Cmd')
     expect(launches).toHaveLength(1)
     expect(launches[0]?.args).toContain('-NoMetaHumanAccountPortalLoginFallback')
@@ -558,7 +561,7 @@ describe('game_create_human in Unreal', () => {
     await writeFiles(made.work, { [PROJECT]: '{}' })
     const glb = '\\\\nas\\games\\cast\\models\\people\\Aria.glb'
     expect(await create(made, glb)).toEqual(MESH)
-    expect((await made.requests('eval'))[0]?.code).toContain(JSON.stringify(JSON.stringify([HUMAN, glb, basename(MARK)])))
+    expect((await made.requests('eval'))[0]?.code).toContain(passed([HUMAN, glb, basename(MARK)]))
   })
 
   it('finishes a cancelled import whose editor holds another call\'s unsaved work, and tells the calls that would wait for its end', async () => {

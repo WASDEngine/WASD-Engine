@@ -7,7 +7,7 @@
  * the wait for a free place in arrival order with its bound, cancellation, and close, the call deadline that bounds a
  * call's waits and its worker's start, the places of scopes whose worker is not running, the place that a waiting call
  * takes from the least recently used scope whose worker has had no call for the reclaim time, the memory check before a
- * start, close, and the cleanup of folders that exited processes left behind.
+ * start and the wait for memory, close, and the cleanup of folders that exited processes left behind.
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -68,6 +68,8 @@ async function pooled(overrides: Partial<WorkerPoolOptions> = {}): Promise<Poole
     },
     maxWorkers: 4,
     minAvailableMemoryBytes: 0,
+    memoryWaitMs: 0,
+    memoryRecheckMs: 20,
     idleTimeoutMs: 60_000,
     reclaimIdleMs: 60_000,
     requestTimeoutMs: 15_000,
@@ -693,6 +695,52 @@ describe('WorkerPool', () => {
     expect(starts.map(scope => scope.key)).toEqual(['session:a'])
   })
 
+  it('waits for memory before a start fails, and fails the starts that waited for their turn behind it with it', async () => {
+    let available = 100
+    const { pool, starts } = await pooled({ minAvailableMemoryBytes: 500, memoryWaitMs: 300, availableMemory: () => available })
+    const began = Date.now()
+    const errors = await Promise.all(['session:a', 'session:b', 'session:c'].map(async scope => await workerError(pool.call(scope, 'echo', {}))))
+    // Three waits one after the other would take 900 ms.
+    expect(Date.now() - began).toBeGreaterThanOrEqual(300)
+    expect(Date.now() - began).toBeLessThan(800)
+    expect(errors.map(error => error.code)).toEqual(['LOW_MEMORY', 'LOW_MEMORY', 'LOW_MEMORY'])
+    expect(errors[0]?.message).toContain('so it did not start. WASD Engine waited 1 second for memory before it gave up. Stop games')
+    expect(errors[1]?.message).toContain('so it did not start. Stop games')
+    expect(starts).toEqual([])
+    const waiting = pool.call('session:a', 'echo', { ok: true })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    available = 500
+    expect(await waiting).toEqual({ ok: true })
+  })
+
+  it('takes the worker of a scope that goes idle while a start waits for memory', async () => {
+    const pids: number[] = []
+    const { pool } = await pooled({
+      minAvailableMemoryBytes: 500, memoryWaitMs: 10_000,
+      availableMemory: () => pids.some(pid => isAlive(pid)) ? 100 : 1000,
+    })
+    const a = await pidOf(pool, 'session:a')
+    pids.push(a)
+    const running = pool.call('session:a', 'sleep', { ms: 300 })
+    const b = await pidOf(pool, 'session:b')
+    await running
+    expect([isAlive(a), isAlive(b)]).toEqual([false, true])
+  })
+
+  it('ends a start\'s wait for memory when its call is cancelled or the pool closes', async () => {
+    const { pool } = await pooled({ minAvailableMemoryBytes: 500, memoryWaitMs: 60_000, availableMemory: () => 100 })
+    const cancellation = new AbortController()
+    const cancelled = pool.call('session:a', 'echo', {}, { signal: cancellation.signal }).catch((error: unknown) => error)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const reason = new Error('the caller left')
+    cancellation.abort(reason)
+    expect(await cancelled).toBe(reason)
+    const closed = workerError(pool.call('session:b', 'echo', {}))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    await pool.close()
+    expect((await closed).code).toBe('WORKER_EXITED')
+  })
+
   it('reads no memory figure when minAvailableMemoryBytes is 0', async () => {
     const availableMemory = vi.fn(() => 0)
     const { pool } = await pooled({ availableMemory })
@@ -732,13 +780,15 @@ describe('WorkerPool', () => {
   it('refuses a maximum below one worker, a negative or fractional memory minimum, and out-of-range budgets', async () => {
     const options: WorkerPoolOptions = {
       app: 'Fake', root: '/tmp/none', start: () => Promise.reject(new Error('unused')), takeNotes: () => [],
-      maxWorkers: 1, minAvailableMemoryBytes: 0, idleTimeoutMs: 1000, reclaimIdleMs: 1000, requestTimeoutMs: 1000, maxTimeoutMs: 1000,
-      closeGraceMs: 0,
+      maxWorkers: 1, minAvailableMemoryBytes: 0, memoryWaitMs: 0, memoryRecheckMs: 1, idleTimeoutMs: 1000, reclaimIdleMs: 1000,
+      requestTimeoutMs: 1000, maxTimeoutMs: 1000, closeGraceMs: 0,
     }
     expect(() => new WorkerPool({ ...options, maxWorkers: 0 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, maxWorkers: 1.5 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, minAvailableMemoryBytes: -1 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, minAvailableMemoryBytes: 0.5 })).toThrow(RangeError)
+    expect(() => new WorkerPool({ ...options, memoryWaitMs: -1 })).toThrow(RangeError)
+    expect(() => new WorkerPool({ ...options, memoryRecheckMs: 0 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, idleTimeoutMs: 0 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, reclaimIdleMs: 0 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, maxTimeoutMs: 0 })).toThrow(RangeError)

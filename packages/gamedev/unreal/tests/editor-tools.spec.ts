@@ -55,7 +55,9 @@ describe('unreal_tools', () => {
     expect(text(await made.call('unreal_tools', { describe: ['LevelToolset.LoadLevel'], search: 'saves' }))).toBe(
       'Levels.LevelToolset.LoadLevel\nOpens a level.\n- path?: string\n\nLevels.LevelToolset.SaveLevel(path?: string)\n  Saves the level.')
     expect(text(await made.call('unreal_tools', { describe: [] }))).toContain('The editor has 7 tools')
-    expect(await failure(made, 'unreal_tools', { limit: 61 })).toBe('Error: limit must be from 1 to 60.')
+    // A limit beyond the range means its end.
+    expect(text(await made.call('unreal_tools', { search: 'level', limit: 0 }))).toContain('\n1 more match; add words to narrow the search.')
+    expect(text(await made.call('unreal_tools', { search: 'level', limit: 61 }))).not.toContain('more match')
     // The editor lists its tools once.
     expect(await made.requests('tools')).toHaveLength(1)
   })
@@ -110,7 +112,17 @@ describe('unreal_edit', () => {
     expect(await failure(made, 'unreal_edit', { calls: [] })).toBe('Error: calls needs 1 to 40 calls.')
     expect(await failure(made, 'unreal_edit', { calls: Array.from({ length: 41 }, () => ({ tool: 'x' })) })).toBe('Error: calls needs 1 to 40 calls.')
     expect(await failure(made, 'unreal_edit', { calls: [{ tool: 'LevelToolset.LoadLevel' }, { tool: 'LevelToolset.Load' }] })).toContain('The editor has no tool "LevelToolset.Load". Did you mean ')
+    expect(await failure(made, 'unreal_edit', { calls: [{ tool: 'LevelToolset.LoadLevel', level: '/Game/A' }] }))
+      .toBe('Error: calls[0] takes tool and args, an object with the tool\'s arguments, and no level.')
+    expect(await failure(made, 'unreal_edit', { calls: [{ tool: 'LevelToolset.LoadLevel', args: {}, params: {} }] })).toContain('and no params.')
+    expect(await failure(made, 'unreal_edit', { calls: [{ tool: 'LevelToolset.LoadLevel', params: '/Game/A' }] })).toContain('and no params.')
     expect(await made.requests('tool')).toEqual([])
+  })
+
+  it.each(['arguments', 'params', 'parameters', 'input'])('takes a tool\'s arguments under the name %s', async (name) => {
+    const made = await withEditor({ tools: { 'Levels.LevelToolset.LoadLevel': {} } })
+    await made.call('unreal_edit', { calls: [{ tool: 'LevelToolset.LoadLevel', [name]: { path: '/Game/A' } }], save: false })
+    expect((await made.requests('tool')).map(({ input }): unknown => JSON.parse(input as string))).toEqual([{ path: '/Game/A' }])
   })
 
   it('shows the first pictures of an edit, numbered as it attaches them and shrunk to what agents see', async () => {
@@ -194,9 +206,17 @@ describe('unreal_python', () => {
   it('runs code in the running game', async () => {
     const made = await withEditor()
     await made.configure({ game: { code: { where: { value: 'here' } }, logsOn: { eval: [{ level: 'error', message: 'Accessed None' }] } } })
-    expect(await failure(made, 'unreal_python', { code: 'where', where: 'game' })).toContain('unreal_run')
     await made.call('unreal_run')
     expect(text(await made.call('unreal_python', { code: 'where', where: 'game' }))).toBe('Value: "here"\n\nThe game logged:\n- error: Accessed None')
+  })
+
+  it('starts the game for code that runs in it when none runs', async () => {
+    const made = await withEditor()
+    await made.configure({ game: { code: { where: { value: 'here' } } } })
+    expect(text(await made.call('unreal_python', { code: 'where', where: 'game' }))).toBe('Started the game.\nValue: "here"')
+    expect(text(await made.call('unreal_python', { code: 'where', where: 'game' }))).toBe('Value: "here"')
+    await made.call('unreal_stop')
+    expect(text(await made.call('unreal_python', { code: 'where', where: 'game' }))).toBe('Started the game again, since it had ended.\nValue: "here"')
   })
 })
 
@@ -220,6 +240,8 @@ interface ChangedEditor {
   readonly modules?: readonly string[]
   /** The folder of the engine, the project, and the plugin Extra, with their configuration. */
   readonly root?: string
+  /** The values that an agent's scripts gave names of their scope. */
+  readonly names?: Readonly<Record<string, unknown>>
 }
 
 /** Stands in for Unreal's Python module, and runs a script as the editor does. */
@@ -314,7 +336,9 @@ unreal = types.SimpleNamespace(
     PluginBlueprintLibrary=types.SimpleNamespace(
         get_enabled_plugin_names=lambda: ['Extra', 'Water'],
         get_plugin_base_dir=lambda name: ('Engine/Plugins/' if name == 'Water' else 'Plugins/') + name))
-tree, scope = ast.parse(sys.stdin.read()), {'unreal': unreal, 'tool': tool}
+sys.modules['unreal'] = unreal
+# The names that an agent's scripts left.
+tree, scope = ast.parse(sys.stdin.read()), {'unreal': unreal, 'tool': tool, **given['names']}
 value = ast.Expression(tree.body.pop().value)
 exec(compile(tree, 'script', 'exec'), scope)
 print(json.dumps({**eval(compile(value, 'script', 'eval'), scope), 'calls': calls}))
@@ -324,19 +348,29 @@ print(json.dumps({**eval(compile(value, 'script', 'eval'), scope), 'calls': call
 async function savesOf(
   {
     changed = [], uses = {}, mentions = {}, classes = {}, objects = {}, level = '', folders = ['/Niagara'], modules = ['/Script/Niagara', '/Script/UMG'], root = '',
+    names = {},
   }: ChangedEditor,
   call = SAVES,
 ): Promise<object> {
   const made = await withEditor()
   await made.call('unreal_python', { code: '1' })
   const script = (await made.requests('eval')).map(({ code }) => code as string).find(code => code.includes(SAVES))
-  const editor = JSON.stringify({ changed, uses, mentions, classes, objects, level, folders, modules, root: root || await scratch() })
+  const editor = JSON.stringify({
+    changed, uses, mentions, classes, objects, level, folders, modules, names, root: root || await scratch(),
+  })
   return JSON.parse(execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-I', '-B', '-c', FAKE_UNREAL, editor], {
     input: script?.replace(SAVES, () => call), encoding: 'utf8', windowsHide: true,
   })) as object
 }
 
 describe('saving what the editor changed', () => {
+  it('saves after scripts that gave names of Python and Unreal another meaning', async () => {
+    const names = { vars: [1], list: [2], sorted: 3, set: 4, str: 'five', exec: 6, compile: 7, unreal: 'gone' }
+    expect(await savesOf({ changed: ['/Game/Rock'], names })).toEqual({
+      calls: ['everything', { read: ['/Game/Rock'] }], saved: ['/Game/Rock'], unsaved: [], lacking: [], rewritten: [],
+    })
+  })
+
   it('saves everything but a level that has no path yet', async () => {
     const changed = ['/Game/Maps/Yard', '/Game/Rock', '/Temp/Maps/Untitled_1']
     expect(await savesOf({ changed, uses: { '/Game/Rock': ['/Engine/Rock', '/Game/Gone', '/Script/Niagara', '/Niagara/Spark'] } })).toEqual({

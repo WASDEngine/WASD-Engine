@@ -861,8 +861,11 @@ describe('game_addons', () => {
     const state = await setup()
     const refusals: Array<readonly [Record<string, unknown>, string]> = [
       [{ action: 'install', id: 'test-camera', ids: ['test-rig'] }, 'action install takes id or ids, not both.'],
-      [{ action: 'guide', ids: [] }, 'ids needs 1 to 12 catalog add-on ids from action search.'],
-      [{ action: 'api', ids: Array.from({ length: 13 }, (_, index) => `camera-${String(index)}`) }, 'ids takes at most 12 add-ons; name the others in another call.'],
+      [{ action: 'guide', ids: [] }, 'ids needs 1 to 24 catalog add-on ids from action search.'],
+      [{ action: 'api', ids: Array.from({ length: 25 }, (_, index) => `camera-${String(index)}`) }, 'ids takes at most 24 add-ons; name the others in another call.'],
+      [{ action: 'remove', ids: ['test-camera', 'test-rig'] }, 'action remove takes one add-on per call, with id.'],
+      [{ action: 'remove', id: 'test-camera', ids: ['test-rig'] }, 'action remove takes one add-on per call, with id.'],
+      [{ action: 'remove', ids: [] }, 'action remove needs id, a catalog add-on id from action search.'],
       [{ action: 'guide', ids: ['test-camera', 'test-trees'], reference: 'references/kinds.md' }, 'reference goes with one id: the guide that links the file.'],
       [{ action: 'api', ids: ['test-camera', 'other-camera'], reference: 'manager.gd' }, 'reference goes with one id: the add-on whose script it names.'],
     ]
@@ -871,11 +874,34 @@ describe('game_addons', () => {
       expect(failure(refused), JSON.stringify(args)).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
       expect(text(refused), JSON.stringify(args)).toContain(reason)
     }
-    for (const action of ['search', 'remove', 'list']) {
+    for (const action of ['search', 'list']) {
       const refused = await call(state, { action, ids: ['test-camera'] })
       expect(failure(refused), action).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
     }
     expect(state.imports).toEqual([])
+  })
+
+  it('removes the add-on that ids names alone', async () => {
+    const state = await setup()
+    expect((await call(state, { action: 'install', id: 'test-camera' })).isError).toBe(false)
+    expect(text(await call(state, { action: 'remove', ids: ['test-camera'] }))).toContain('Removed test-camera')
+  })
+
+  it('gives the Blender add-ons, which Unreal games use, for the host unreal', async () => {
+    const state = await setup()
+    const blender = text(await call(state, { action: 'search', host: 'blender' }))
+    expect(blender).toContain('test-rig')
+    expect(text(await call(state, { action: 'search', host: 'unreal' }))).toBe(blender)
+  })
+
+  it('takes the name of the tool that makes humans for the id of its add-on', async () => {
+    const state = await setup()
+    for (const action of ['guide', 'install']) {
+      const unknown = text(await call(state, { action, id: 'makehuman' }))
+      expect(unknown, action).toContain('"makehuman"')
+      expect(text(await call(state, { action, id: 'game_create_human' })), action).toBe(unknown)
+      expect(text(await call(state, { action, ids: ['game_create_human', 'makehuman'] })), action).toBe(unknown)
+    }
   })
 
   it('hides an add-on that the user turned off from searches, refuses its guide and installation, and marks it in the list', async () => {

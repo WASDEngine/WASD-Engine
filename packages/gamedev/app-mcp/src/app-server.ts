@@ -94,7 +94,8 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
  * Run an app MCP server process. It decodes `argv[2]` and validates it with `parseOptions`, then
  * serves the tools with `serveAppMcp`. Each calling Session gets its own worker from a `WorkerPool`,
  * which runs at most `processLimit` of `maxWorkers`, `workerMemoryBytes`, and `workerCores` on this computer, starts
- * none while the computer has less than `minAvailableMemoryBytes` available, and stops a Session's worker after
+ * none while the computer has less than `minAvailableMemoryBytes` available, for which a start waits up to
+ * `memoryWaitMs` before it fails, and stops a Session's worker after
  * `workerIdleTimeoutMs` without calls, for a waiting call of another Session after `workerReclaimIdleMs` without
  * calls, or when a tool of that Session asks with `stopWorker`; calls that name no Session share one worker. A tool gets
  * the paths of its `pathArguments` absolute, a relative one from the Session's working directory. Each
@@ -134,6 +135,8 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
     takeNotes: () => workers.takeNotes(),
     maxWorkers: processLimit({ max: options.maxWorkers, memoryBytes: options.workerMemoryBytes, cores: options.workerCores }, machine),
     minAvailableMemoryBytes: options.minAvailableMemoryBytes,
+    memoryWaitMs: options.memoryWaitMs,
+    memoryRecheckMs: options.memoryRecheckMs,
     availableMemory: machine.availableMemoryBytes,
     idleTimeoutMs: options.workerIdleTimeoutMs,
     reclaimIdleMs: options.workerReclaimIdleMs,

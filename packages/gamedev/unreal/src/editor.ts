@@ -84,6 +84,23 @@ const PythonResult = z.object({
 /** What a Python script returned. */
 export type PythonReply = z.infer<typeof PythonResult>['value']
 
+/**
+ * Python statements that define a function of WASD Engine's own in the editor. The scripts of agents run in one scope,
+ * where their names stay, such as a variable called `vars` or `list`. The function has a scope of its own, in which those
+ * names and `unreal` mean what Python and Unreal mean by them.
+ * @param source - Python source that defines the function and uses no name but `unreal` and Python's own.
+ * @param name - the function's name, which starts with `_wasd_`.
+ * @returns the statements, ending with a line break; code after them calls the function by its name.
+ */
+export function ownFunction(source: string, name: `_wasd_${string}`): string {
+  // An import statement and a literal look up no name that a script could have given another meaning.
+  return `import builtins as _wasd_builtins, unreal as _wasd_unreal
+_wasd_own = {'__name__': '__wasd__', 'unreal': _wasd_unreal}
+_wasd_builtins.exec(_wasd_builtins.compile(${JSON.stringify(source)}, '<code>', 'exec'), _wasd_own)
+${name} = _wasd_own['${name}']
+`
+}
+
 const ToolList = z.object({
   toolsets: z.array(z.object({
     name: z.string(),

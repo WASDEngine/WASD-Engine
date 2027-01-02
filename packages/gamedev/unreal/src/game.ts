@@ -42,18 +42,6 @@ export function unrealGame(session: GodotSession): GodotRun | undefined {
 }
 
 /**
- * The Session's running Unreal game.
- * @param session - the Session's game state.
- * @returns the game.
- * @throws {UnrealError} `UNREAL_NOT_RUNNING` when none runs.
- */
-export function runningGame(session: GodotSession): GodotRun {
-  const run = unrealGame(session)
-  if (run?.connected !== true) throw new UnrealError('No Unreal game is running. Start it with unreal_run.', UNREAL_ERROR.notRunning)
-  return run
-}
-
-/**
  * The failure of a request to a game: why the game ended when it did, and the request's own error otherwise.
  * @param run - the game.
  * @param error - what the request threw.
@@ -86,12 +74,15 @@ export async function startGame(runs: GameRuns, agent: Agent, request: GodotRunR
   return run
 }
 
+/** Why a call started the game: there was none, it had ended, the call asked for it, or the project's files changed. */
+export const STARTS = ['no_game', 'ended', 'asked', 'changed'] as const
+
 /** How a call that tests the game got it. */
 export interface PlayedGame {
   /** The running game. */
   readonly run: GodotRun
-  /** Whether the call started it, and why: undefined for a game that went on. */
-  readonly started?: 'no_game' | 'ended' | 'asked' | 'changed'
+  /** Why the call started it: undefined for a game that went on. */
+  readonly started?: (typeof STARTS)[number]
   /** The project's files that changed since the game started, when it started again or went on because of `restart`. */
   readonly changed: readonly string[]
 }

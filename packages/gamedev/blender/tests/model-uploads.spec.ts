@@ -188,6 +188,12 @@ describe('ModelMakers', () => {
     expect(await makers.of('/game/lamp.py')).toBeUndefined()
   })
 
+  it('knows a script given as code by the file that the server saves it in', async () => {
+    const makers = new ModelMakers()
+    makers.called({ args: { models: [{ script: 'from wasd_model import *\nbox("Crate")', glb: '/no-project/crate.glb' }] }, maker: maker('One'), ran: RUNNING })
+    expect((await makers.of('/no-project/crate.py'))?.model).toBe('One')
+  })
+
   it('names for a hand-over the maker of the calls with its script that ran in its Session then, and none when they differ', async () => {
     let now = 1_000
     const makers = new ModelMakers(() => now)

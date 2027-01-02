@@ -15,6 +15,9 @@ export type GodotOptionValue =
 /** Highest frame rate that a run or a script call may fix with `--fixed-fps`. */
 export const MAX_FIXED_FPS = 1000
 
+/** Most frames after which a run may quit by itself with `--quit-after`: over two hours at the highest fixed frame rate. */
+const MAX_QUIT_FRAMES = 10_000_000
+
 /**
  * The Godot command-line options a run passes on request, with their values. They change how the game runs and draws,
  * never where it reads or writes files or how it connects to the Host.
@@ -31,6 +34,7 @@ export const GODOT_ENGINE_OPTIONS: Readonly<Record<string, GodotOptionValue>> = 
   '--debug-navigation': 'flag',
   '--debug-avoidance': 'flag',
   '--print-fps': 'flag',
+  '--quit-after': { integer: [1, MAX_QUIT_FRAMES] },
   '--verbose': 'flag',
   '--language': { pattern: /^[A-Za-z]{2,3}(?:[_-][A-Za-z0-9]{2,8})*$/u, accepts: 'a locale such as de or pt_BR' },
 }

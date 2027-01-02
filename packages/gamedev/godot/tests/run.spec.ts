@@ -994,8 +994,9 @@ posix('ending', () => {
       { game: { statusIntervalMs: 40, exitOn: { type: 'eval', code: 3, holdSocket: true } } },
       { requestTimeoutMs: 1500, stopGraceMs: 2200 },
     )
-    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRunStateError('The game is no longer running.'))
+    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRunStateError('The game crashed (exit code 3).'))
     expect(run.view()).toMatchObject({ phase: 'crashed', exitCode: 3, message: 'The game crashed (exit code 3).' })
+    expect(run.quit).toBe(false)
   })
 
   it.each([
@@ -1006,6 +1007,17 @@ posix('ending', () => {
     await expect(run.wait({ seconds: 5 }, signal)).rejects.toThrow(new GodotRunStateError(message))
     await run.whenEnded()
     expect(run.view()).toMatchObject({ phase: 'exited', exitCode: 0, message })
+    expect(run.quit).toBe(true)
+  })
+
+  it('counts the seconds that the game ran until it ended', async () => {
+    const { run } = await running({ game: { selfExitAfterMs: 300 } })
+    expect(run.ranSeconds).toBeGreaterThan(0)
+    await run.whenEnded()
+    const seconds = run.ranSeconds as number
+    expect(seconds).toBeGreaterThanOrEqual(0.3)
+    await tick(50)
+    expect(run.ranSeconds).toBe(seconds)
   })
 
   it('reads the last logs and the reason to quit that the connection holds once the game exited, also while reading was held', async () => {
@@ -1020,19 +1032,26 @@ posix('ending', () => {
   })
 
   it('gives no reason for a game that quit without saying why, or that the Host stopped', async () => {
-    const silent = await running({ game: { selfExitAfterMs: 100, exitCause: 'none' } })
-    await silent.run.whenEnded()
+    const silent = await running({ game: { selfExitAfterMs: 300, exitCause: 'none', replies: { wait: 'none' } } })
+    const waiting = silent.run.wait({ seconds: 5 }, signal)
+    await expect(waiting).rejects.toThrow(new GodotRunStateError('The game quit.'))
     expect(silent.run.view()).toMatchObject({ phase: 'exited', exitCode: 0 })
     expect(silent.run.view().message).toBeUndefined()
-    const stopped = await running({ game: {} })
-    await stopped.run.stop()
+    expect(silent.run.quit).toBe(true)
+    const stopped = await running({ game: { replies: { wait: 'none' } } })
+    const stoppedWait = stopped.run.wait({ seconds: 5 }, signal)
+    await Promise.all([
+      expect(stoppedWait).rejects.toThrow(new GodotRunStateError('The game was stopped.')),
+      stopped.run.stop(),
+    ])
     expect(stopped.run.view()).toMatchObject({ phase: 'exited' })
     expect(stopped.run.view().message).toBeUndefined()
+    expect(stopped.run.quit).toBe(false)
   })
 
   it('stops a game that closes its connection without exiting', async () => {
     const { run } = await running({ game: { closeOn: 'eval', onHostClose: 'linger' } }, { stopGraceMs: 200 })
-    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow('The game closed its connection to the Host.')
+    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow('The game closed its connection without exiting and was stopped after 0.2 s.')
     await run.whenEnded()
     expect(run.view()).toMatchObject({ phase: 'crashed', signal: 'SIGTERM', message: 'The game closed its connection without exiting and was stopped after 0.2 s.' })
   })

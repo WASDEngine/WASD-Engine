@@ -221,6 +221,23 @@ describe('image_generate with prompt and path', () => {
     expect(current.api.requests.map(request => [request.body.aspect_ratio, request.body.size])).toEqual([['16:9', '2K'], ['16:9', '2K'], ['16:9', '4K']])
   })
 
+  it('makes an image of any shape at the closest one that the models make, and says which', async () => {
+    const current = await composed()
+    const cases = [['2:1', '16:9'], ['5:2', '21:9'], ['16:10', '3:2'], ['1920x1080', '16:9'], [' 0.5 : 1 ', '9:16'], ['8:1', '8:1']] as const
+    for (const [aspectRatio, made] of cases) {
+      const result = await callTool(current, 'image_generate', { prompt: 'a scene', path: 'a.png', aspect_ratio: aspectRatio, replace: true })
+      expect(text(result), aspectRatio).toContain(`1K, ${made})`)
+      expect(current.api.requests.at(-1)?.body.aspect_ratio, aspectRatio).toBe(made)
+    }
+  })
+
+  it('saves a single image below the folder that the call names', async () => {
+    const current = await composed()
+    const result = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png', folder: 'art/items' })
+    expect(text(result)).toContain(`to ${join('art', 'items', 'coin.png')} `)
+    expect(await readdir(join(current.work, 'art', 'items'))).toEqual(['coin.png'])
+  })
+
   it('asks the API for the size and type of the file it saves, for the models that make them, unless the image is to be cropped or scaled', async () => {
     const current = await composed()
     const cases: Array<[Record<string, unknown>, Record<string, unknown>]> = [
@@ -314,7 +331,8 @@ describe('image_generate with prompt and path', () => {
       [{ prompt: 'a coin', path: 'art/coin.jpg', transparent: true }, 'transparent needs a .png or .webp path.'],
       [{ prompt: 'a coin', path: 'art/coin.png', width: 64 }, 'width and height go together; pass both.'],
       [{ prompt: 'a coin', path: 'art/coin.png', width: 64, height: 8 }, 'height must be an integer from 16 to 4096.'],
-      [{ prompt: 'a coin', path: 'art/coin.png', folder: 'art' }, 'folder goes with items, not with prompt and path.'],
+      [{ prompt: 'a coin', path: 'art/coin.png', aspect_ratio: 'wide' }, 'aspect_ratio must be a shape, width to height, such as 16:9, not "wide".'],
+      [{ items: [{ prompt: 'a coin', path: 'art/coin.png', aspect_ratio: '0:1' }] }, 'items[0].aspect_ratio must be a shape, width to height, such as 16:9, not "0:1".'],
       [{ prompt: 'a coin' }, 'Pass items for a set, or prompt and path for a single image.'],
     ]
     for (const [args, message] of cases) {

@@ -23,8 +23,10 @@
  * time fails with `WORKER_TIMEOUT` without running. Each start
  * first checks the memory the computer has available: while it is below
  * `minAvailableMemoryBytes`, the start stops the least recently used running
- * worker of another scope that has no call running, and fails with
- * `LOW_MEMORY` when none is left. A scope whose worker stopped that way, by
+ * worker of another scope that has no call running, waits for up to
+ * `memoryWaitMs` when none is left, and then fails with `LOW_MEMORY`, as do
+ * the starts that waited for their turn behind it while memory is still
+ * short. A scope whose worker stopped that way, by
  * the idle stop, for a waiting call, or by itself is told on its next calls
  * that the state was lost, also after it gave its place up, as
  * {@link WorkerSupervisor} describes: a call that declares
@@ -41,8 +43,10 @@
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { abortError, assertDelay, WorkerError, type JsonLineWorker } from './json-line-worker.ts'
-import { lowMemoryMessage, memoryShortage } from './machine.ts'
+import { lowMemoryMessage } from './machine.ts'
+import { MemoryCheck } from './memory-check.ts'
 import { LostState, untilTurn, WorkerSupervisor, type WorkerCallOptions } from './supervisor.ts'
+import { describeDuration } from './tools.ts'
 import type { JsonObject, JsonValue } from './types.ts'
 
 /** Scope of the calls that name no Session; they share one worker. */
@@ -127,9 +131,13 @@ export interface WorkerPoolOptions {
   readonly maxWorkers: number
   /**
    * Bytes of memory that the computer must have available when a worker starts; while it has less, the start
-   * stops idle workers of other scopes, then fails with `LOW_MEMORY`. 0 starts workers whatever memory is available.
+   * stops idle workers of other scopes, then waits. 0 starts workers whatever memory is available.
    */
   readonly minAvailableMemoryBytes: number
+  /** Milliseconds that a start waits for that memory before it fails with `LOW_MEMORY`; 0 makes it fail at once. */
+  readonly memoryWaitMs: number
+  /** Milliseconds between two reads of the memory available while a start waits, at least 1. */
+  readonly memoryRecheckMs: number
   /** Milliseconds without a call after which a scope's worker stops. */
   readonly idleTimeoutMs: number
   /**
@@ -201,14 +209,6 @@ function counted(count: number, noun: string): string {
   return `${String(count)} ${noun}${count === 1 ? '' : 's'}`
 }
 
-/** A duration for a message, such as `10 minutes` or `45 seconds`. */
-function describeDuration(ms: number): string {
-  const minutes = Math.round(ms / 60_000)
-  if (minutes >= 1) return minutes === 1 ? '1 minute' : `${minutes} minutes`
-  const seconds = Math.max(1, Math.round(ms / 1000))
-  return seconds === 1 ? '1 second' : `${seconds} seconds`
-}
-
 /** @throws RangeError when `value` exceeds `maxTimeoutMs`. */
 function assertWithin(name: string, value: number, maxTimeoutMs: number): void {
   if (value > maxTimeoutMs) throw new RangeError(`${name} must be at most maxTimeoutMs (${String(maxTimeoutMs)}); got ${String(value)}`)
@@ -221,7 +221,6 @@ export class WorkerPool {
   private readonly now: () => number
   private readonly processId: number
   private readonly processExited: (pid: number) => boolean
-  private readonly availableMemory: () => number
   /** This process's folder in `root`, which holds the folders of its workers. */
   private readonly folder: string
   private readonly entries = new Map<string, Entry>()
@@ -239,13 +238,14 @@ export class WorkerPool {
    * settled; it never rejects.
    */
   private starting: Promise<void> = Promise.resolve()
+  private readonly memory: MemoryCheck
   private serial = 0
   private closed = false
 
   /**
    * @param options - application, worker folder root, worker start, limits, and budgets.
    * @throws RangeError when `maxWorkers` is not a whole number of at least 1, `minAvailableMemoryBytes` is not a
-   *   whole number of at least 0, a budget is out of range, `requestTimeoutMs` exceeds `maxTimeoutMs`, or
+   *   whole number of at least 0, a wait or a budget is out of range, `requestTimeoutMs` exceeds `maxTimeoutMs`, or
    *   `callDeadlineMs` is below it.
    */
   constructor(options: WorkerPoolOptions) {
@@ -255,6 +255,8 @@ export class WorkerPool {
     if (!Number.isSafeInteger(options.minAvailableMemoryBytes) || options.minAvailableMemoryBytes < 0) {
       throw new RangeError(`minAvailableMemoryBytes must be a whole number of at least 0, got ${String(options.minAvailableMemoryBytes)}`)
     }
+    assertDelay('memoryWaitMs', options.memoryWaitMs, true)
+    assertDelay('memoryRecheckMs', options.memoryRecheckMs)
     assertDelay('idleTimeoutMs', options.idleTimeoutMs)
     assertDelay('reclaimIdleMs', options.reclaimIdleMs)
     assertDelay('requestTimeoutMs', options.requestTimeoutMs)
@@ -272,7 +274,10 @@ export class WorkerPool {
     this.now = options.now ?? (() => performance.now())
     this.processId = options.processId ?? process.pid
     this.processExited = options.processExited ?? processExited
-    this.availableMemory = options.availableMemory ?? (() => process.availableMemory())
+    this.memory = new MemoryCheck({
+      requiredBytes: options.minAvailableMemoryBytes, available: options.availableMemory ?? (() => process.availableMemory()),
+      waitMs: options.memoryWaitMs, recheckMs: options.memoryRecheckMs,
+    })
     this.folder = join(options.root, String(this.processId))
   }
 
@@ -306,8 +311,8 @@ export class WorkerPool {
    *   issued together with the call that told it, and when the pool closes;
    *   `WORKER_TIMEOUT` without running when the wait for a place runs out, or when the waits and a start of the scope's
    *   worker leave no time before `callDeadlineMs`; `LOW_MEMORY` when a start finds less than `minAvailableMemoryBytes`
-   *   available after stopping the idle workers of other scopes; the errors of {@link WorkerSupervisor.call}. A
-   *   cancellation while the call waits rejects with the abort reason.
+   *   available after stopping the idle workers of other scopes and waiting `memoryWaitMs`; the errors of
+   *   {@link WorkerSupervisor.call}. A cancellation while the call waits rejects with the abort reason.
    * @throws RangeError when `timeoutMs` is out of range or exceeds `maxTimeoutMs`.
    */
   async call(
@@ -567,6 +572,7 @@ export class WorkerPool {
   }
 
   private async startScoped(scope: AppWorkerScope, notes: string[], signal: AbortSignal): Promise<JsonLineWorker> {
+    const askedAt = Date.now()
     const previous = this.starting
     const turn = Promise.withResolvers<void>()
     // The next start waits for this one and for the starts before it, also when this one is cancelled while it waits.
@@ -574,7 +580,7 @@ export class WorkerPool {
     try {
       await untilTurn(previous, signal)
       try {
-        await this.freeMemory(scope.key, signal)
+        await this.awaitMemory(scope.key, askedAt, signal)
         await this.files.makeDirectory(scope.directory)
         return await this.options.start(signal, scope)
       } finally {
@@ -587,18 +593,20 @@ export class WorkerPool {
   }
 
   /**
-   * Stop the least recently used running workers of other scopes that have no call running, one at a time, until
-   * the computer has `minAvailableMemoryBytes` available.
-   * @throws WorkerError `LOW_MEMORY` when memory is still short and no such worker is left.
+   * Wait until the computer has `minAvailableMemoryBytes` available, and stop the least recently used running workers of
+   * other scopes that have no call running, one at a time, while it has less.
+   * @throws WorkerError `LOW_MEMORY` when memory is still short after `memoryWaitMs` and no such worker is left.
    */
-  private async freeMemory(key: string, signal: AbortSignal): Promise<void> {
-    for (;;) {
-      const shortage = memoryShortage(this.options.minAvailableMemoryBytes, this.availableMemory)
-      if (shortage === undefined) return
+  private async awaitMemory(key: string, askedAt: number, signal: AbortSignal): Promise<void> {
+    const shortage = await this.memory.wait(askedAt, signal, async () => {
       const idle = this.leastRecentlyUsedIdle(entry => entry.scope.key !== key && entry.supervisor.running)
-      if (idle === undefined) throw new WorkerError('LOW_MEMORY', lowMemoryMessage(`a ${this.options.app} worker`, shortage))
+      if (idle === undefined) return false
       await untilTurn(this.release(idle, `The ${this.options.app} worker of this conversation was stopped to free memory for another `
         + 'conversation'), signal)
+      return true
+    })
+    if (shortage !== undefined) {
+      throw new WorkerError('LOW_MEMORY', lowMemoryMessage(`a ${this.options.app} worker`, shortage, shortage.waitedMs))
     }
   }
 

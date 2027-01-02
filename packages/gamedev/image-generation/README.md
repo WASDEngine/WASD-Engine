@@ -62,12 +62,12 @@ The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasd
 | Argument | Meaning |
 |---|---|
 | `items` | 1 to `maxItems` images, each with `path` and `prompt`, what this one image shows |
-| `folder` | Folder that the items' paths start from; an absolute item path stands alone |
+| `folder` | Folder that the items' paths, or a single image's `path`, start from; an absolute path stands alone |
 | `style` | Text put before every prompt, followed by a blank line and the item's prompt; the whole prompt, with the tool's own sentences, holds at most 10,000 characters, counted as the API counts them, an emoji as one |
 | `prompt` and `path` | A single image: what to make or to change, and the file to write |
 | `images` | Up to 14 images with an item's own, to edit or to match a character, an object, or an art style; a folder stands for its `.png`, `.jpg`, `.jpeg`, `.webp`, and `.gif` files in name order, and a file named twice for one image is sent once. Nano Banana 3 keeps up to 4 characters and 10 objects consistent |
 | `match_first` | Make the first item alone, then send it first with every other item, with a sentence that asks to match its art style, line weight, lighting, and framing and to show a different subject |
-| `aspect_ratio` | `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, or `8:1`; without it, the shape closest to `width` and `height`, else the first item's in a `match_first` set, else the first image's, else `1:1` |
+| `aspect_ratio` | `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, or `8:1`; any other shape, such as `1.85:1` or `1920x1080`, is made at the closest of these; without it, the shape closest to `width` and `height`, else the first item's in a `match_first` set, else the first image's, else `1:1` |
 | `size` | `1K` (about 1 megapixel, the default), `2K` (about 4), or `4K` (about 16) |
 | `transparent` | Make the image on a transparent background, saved as `.png` or `.webp` |
 | `width` and `height` | Exact pixel size of the saved file, each from 16 to 4096; an image whose `size` is too small for them is made at the size they need, which the result names, and one that not even `4K` holds is refused before the request |
@@ -170,7 +170,7 @@ While images are on, the Session's agent sees `image_generate` with `items`, `fo
 
 #### Token effect
 
-The Session's declaration comes to about 5,500 characters of JSON: a 1,298-character description and about 4,200 characters of parameters. The provider's line adds about 120 characters to the MCP server's instructions, and its guide, about 1,100, comes in the result of `search_game_tools` with `plugin` `image`.
+The Session's declaration comes to about 5,500 characters of JSON: a 1,298-character description and about 4,100 characters of parameters. The provider's line adds about 120 characters to the MCP server's instructions, and its guide, about 1,100, comes in the result of `search_game_tools` with `plugin` `image`.
 
 #### KV Cache effect
 

@@ -275,6 +275,17 @@ export function checkedInteger(
 }
 
 /**
+ * Bring a number that a call gives into the range that the tool takes.
+ * @param value - the number.
+ * @param min - the smallest that the tool takes.
+ * @param max - the largest.
+ * @returns the number, or the end of the range that it lies beyond.
+ */
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+/**
  * The path a window names a file by. A Session's tabs list and read its files from the folder the Session works in now
  * (`ctx.workingDirectory.get`), which a Host move changes, such as one into a worktree. The folder in the Session's
  * header stays the one the Session started in, so after a move a path relative to it names no file, or another one.
