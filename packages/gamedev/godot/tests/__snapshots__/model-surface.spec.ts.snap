@@ -235,8 +235,15 @@ exports[`pins godot_play's description and the descriptions of its parameters an
               "type": "string",
             },
             "shot": {
-              "description": "Take a screenshot after the wait; a short label for it in the result.",
-              "type": "string",
+              "description": "Take a screenshot after the wait: a short label for it in the result, or true.",
+              "oneOf": [
+                {
+                  "type": "string",
+                },
+                {
+                  "type": "boolean",
+                },
+              ],
             },
             "wait": {
               "description": "Seconds of game time to let pass after the action; real seconds while the game is paused. Engine.time_scale, set in a code step, shortens it. Default: 0, or 2 frames before a shot.",
@@ -248,7 +255,7 @@ exports[`pins godot_play's description and the descriptions of its parameters an
         "type": "array",
       },
       "timeout_seconds": {
-        "description": "Real seconds for all steps; the steps stop when they pass. Default: 120.",
+        "description": "Real seconds for all steps, at most 600; the steps stop when they pass. Default: 120, or more when their waits need it.",
         "type": "number",
       },
     },

@@ -9,7 +9,7 @@
  * @module @deepseek-ai/dsh-game-mcp/kit
  */
 export {
-  accountAccess, ATTACHED_IMAGE_SCHEMA, checkedInteger, folderRows, gatewayOrigin, isNetworkPath, kilobytes, modelSeesImages,
+  accountAccess, ATTACHED_IMAGE_SCHEMA, checkedInteger, clamp, folderRows, gatewayOrigin, isNetworkPath, kilobytes, modelSeesImages,
   namedFileSize, pathFolder, pathName, pathWithin, readBounded, replaceableFile, sessionFiles, stateChanges, statOf, textBlocks,
   windowPath, writeWhole, type GatewayAccess,
 } from './plugin-kit.ts'

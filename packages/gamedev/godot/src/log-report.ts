@@ -228,6 +228,26 @@ export function printedLines(entries: readonly GodotLogEntry[], maxLines: number
 }
 
 /**
+ * The last lines the game printed, within limits, such as the results that a test scene prints before it quits.
+ * @param entries - log entries, oldest first; entries that are not printed lines are skipped.
+ * @param maxLines - most lines.
+ * @param maxChars - most characters of all lines; a longer line is cut to fit.
+ * @returns the lines in the order the game printed them, and the number left out before them.
+ */
+export function lastPrintedLines(entries: readonly GodotLogEntry[], maxLines: number, maxChars: number): PrintedLines {
+  const all = entries.filter(isPrintedEntry).flatMap(entry => entry.message.split('\n'))
+  const lines: string[] = []
+  let room = maxChars
+  for (const line of all.toReversed()) {
+    if (lines.length >= maxLines || room <= 0) break
+    const shown = clip(line, room)
+    lines.unshift(shown)
+    room -= shown.length + 1
+  }
+  return { lines, more: all.length - lines.length }
+}
+
+/**
  * The result fields of printed lines.
  * @param printed - the lines and how many were left out.
  * @returns `printed` and `morePrinted`, each only when it has something.

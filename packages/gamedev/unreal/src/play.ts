@@ -1,24 +1,25 @@
 /**
- * The steps of `unreal_play`: each does one thing in the running game, waits, and takes its shot.
+ * The steps of `unreal_play`: each acts in the running game, waits, and takes its shot.
  * @module @deepseek-ai/dsh-unreal/src/play
  */
 import type { GodotRun } from '@deepseek-ai/dsh-godot'
 import type { InferValue } from '@deepseek-ai/dsh-tools'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { argumentError } from './errors.ts'
 import { gameFailure, runConsole, runGamePython, type CodeReply } from './game.ts'
-import { checkEvents, EVENT_SCHEMA, gameEvents } from './input.ts'
+import { checkEvents, EVENT_SCHEMA, gameEvents, type EventArgs } from './input.ts'
 import { windowCommand, windowEffect } from './launch.ts'
 import { takeShot, type Shot } from './pictures.ts'
 import { clip } from './report.ts'
 
 /** Most steps of a call. */
-const MAX_STEPS = 32
+const MAX_STEPS = 128
 
 /** Most shots of a call, which share one image. */
 const MAX_SHOTS = 16
 
-/** Longest wait of a step, in seconds. */
-const MAX_WAIT_SECONDS = 120
+/** Longest wait of a step, in seconds: as long as the steps of a call may take in all. */
+const MAX_WAIT_SECONDS = 600
 
 /** Most printed lines that a step's result keeps. */
 const MAX_PRINTED = 10
@@ -33,10 +34,10 @@ const SHOT_FRAMES = 2
 /** How code changes the running game, for the description of every tool that runs code there. */
 export const SET_IN_GAME = 'set properties by assignment, such as pc.show_mouse_cursor = True: set_editor_property counts as an edit in the editor and resets parts of a running object.'
 
-/** One step as a call gives it. */
+/** One step as a call gives it; it is open, as {@link checkSteps} takes another name for python and leaves out fields that no step has. */
 export const STEP_SCHEMA = {
   type: 'object',
-  additionalProperties: false,
+  additionalProperties: true,
   properties: {
     label: { type: 'string', description: 'What the step tests, for the result.' },
     events: { type: 'array', items: EVENT_SCHEMA, description: 'Keys, mouse, gamepad, and text, as a player presses them.' },
@@ -47,7 +48,7 @@ export const STEP_SCHEMA = {
     },
     console: { type: 'string', description: 'A console command, such as stat unit.' },
     wait: { type: 'number', description: 'Seconds of game time to let pass after the action. Default: 0.' },
-    shot: { type: 'boolean', description: 'Take a picture of the game after the wait.' },
+    shot: { oneOf: [{ type: 'boolean' }, { type: 'string' }], description: 'true takes a picture of the game after the wait; a string also labels the step.' },
   },
 } as const
 
@@ -85,30 +86,117 @@ export const STEP_RESULT_SCHEMA = {
 /** What a step did. */
 export type StepResult = InferValue<typeof STEP_RESULT_SCHEMA>
 
+/** One thing that a step does in the game. */
+type StepAction =
+  | { readonly kind: 'events'; readonly events: readonly EventArgs[] }
+  | { readonly kind: 'python'; readonly code: string }
+  | { readonly kind: 'console'; readonly command: string }
+  | { readonly kind: 'wait'; readonly seconds: number }
+
+/** A checked step. */
+export interface PlayStep {
+  readonly label?: string
+  /** What the step does before its shot, in order. */
+  readonly actions: readonly StepAction[]
+  readonly shot: boolean
+}
+
+/** The checked steps of a call. */
+export interface CheckedSteps {
+  readonly steps: readonly PlayStep[]
+  /** The names of the fields that no step has, which the call leaves out. */
+  readonly leftOut: readonly string[]
+}
+
+/** The actions of a step by their fields; `code` is what Godot's play steps call theirs. */
+const ACTIONS: ReadonlyMap<string, Exclude<StepAction['kind'], 'wait'>> = new Map([
+  ['events', 'events'], ['python', 'python'], ['code', 'python'], ['console', 'console'],
+])
+
 /**
  * Check the steps of a call before anything starts.
  * @param steps - the steps as the call gives them.
- * @throws {UnrealError} `UNREAL_ARGUMENT` for a step that cannot run.
+ * @returns the checked steps. A step with one action does it and then waits; one with several does them in the order in
+ *   which it gives them, its wait included.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for a step that cannot run, and for a field that no step has in a step without an
+ *   action or a shot, since the field may say what the step was to do.
  */
-export function checkSteps(steps: readonly StepArgs[]): void {
+export function checkSteps(steps: readonly StepArgs[]): CheckedSteps {
   if (steps.length === 0 || steps.length > MAX_STEPS) throw argumentError(`steps needs 1 to ${MAX_STEPS} steps.`)
-  if (steps.filter(step => step.shot === true).length > MAX_SHOTS) throw argumentError(`A call takes at most ${MAX_SHOTS} shots.`)
-  for (const [index, step] of steps.entries()) {
-    const actions = [step.events, step.python, step.console].filter(action => action !== undefined).length
-    if (actions > 1) throw argumentError(`Step ${index + 1} has ${actions} actions; give each step one of events, python, or console.`)
-    if (step.wait !== undefined && !(step.wait >= 0 && step.wait <= MAX_WAIT_SECONDS)) {
-      throw argumentError(`Step ${index + 1}: wait must be from 0 to ${MAX_WAIT_SECONDS} seconds.`)
-    }
-    if (step.events !== undefined) {
-      try {
-        checkEvents(step.events)
-      } catch (error) {
-        throw argumentError(`Step ${index + 1}: ${(error as Error).message}`)
+  const leftOut = new Set<string>()
+  const checked = steps.map((step, index): PlayStep => {
+    try {
+      const actions = stepActions(step)
+      const foreign = Object.keys(step).filter(field => !ACTIONS.has(field) && !Object.hasOwn(STEP_SCHEMA.properties, field))
+      const shot = typeof step.shot === 'string' ? step.shot.trim() !== '' : step.shot === true
+      if (foreign.length > 0 && !shot && actions.every(action => action.kind === 'wait')) {
+        throw argumentError(`a step has no field ${JSON.stringify(foreign[0])}; it takes ${Object.keys(STEP_SCHEMA.properties).join(', ')}.`)
       }
+      for (const field of foreign) leftOut.add(field)
+      const label = step.label ?? (typeof step.shot === 'string' && shot ? step.shot : undefined)
+      return { ...label === undefined ? {} : { label }, actions, shot }
+    } catch (error) {
+      throw argumentError(`Step ${index + 1}: ${(error as Error).message}`)
     }
-    const opened = windowCommand(step.console ?? '')
-    if (opened !== undefined) throw argumentError(`Step ${index + 1}: the console command ${opened} ${windowEffect(opened)}, and Unreal runs without one.`)
-  }
+  })
+  if (checked.filter(step => step.shot).length > MAX_SHOTS) throw argumentError(`A call takes at most ${MAX_SHOTS} shots.`)
+  return { steps: checked, leftOut: [...leftOut] }
+}
+
+/**
+ * Say which fields of a call's steps the call left out.
+ * @param leftOut - the names of the fields, if there were any.
+ * @returns one line, or none.
+ */
+export function describeLeftOut(leftOut: readonly string[] | undefined): string[] {
+  return leftOut === undefined ? [] : [`Left out, since no step has such a field: ${leftOut.map(field => JSON.stringify(field)).join(', ')}.`]
+}
+
+/** The checked actions of a step, in the order in which they run. */
+function stepActions(step: StepArgs): StepAction[] {
+  // A step that fills in every field gives no events as an empty list.
+  const fields = Object.keys(step).filter(field => ACTIONS.has(field) && step[field] !== undefined && !(field === 'events' && step.events?.length === 0))
+  const ordered = fields.length > 1 ? Object.keys(step).filter(field => field === 'wait' || fields.includes(field)) : [...fields, 'wait']
+  return ordered.flatMap((field): StepAction[] => {
+    const kind = ACTIONS.get(field)
+    if (kind === undefined) {
+      const wait = step.wait ?? 0
+      if (!(wait >= 0 && wait <= MAX_WAIT_SECONDS)) throw argumentError(`wait must be from 0 to ${MAX_WAIT_SECONDS} seconds.`)
+      return wait === 0 ? [] : [{ kind: 'wait', seconds: wait }]
+    }
+    switch (kind) {
+      case 'events': {
+        const events = step.events as readonly EventArgs[]
+        checkEvents(events)
+        return [{ kind, events }]
+      }
+      case 'python': {
+        const code = step[field]
+        if (typeof code !== 'string') throw argumentError('python must be a string.')
+        return [{ kind, code }]
+      }
+      case 'console': {
+        const command = step.console as string
+        const opened = windowCommand(command)
+        if (opened !== undefined) throw argumentError(`the console command ${opened} ${windowEffect(opened)}, and Unreal runs without one.`)
+        return [{ kind, command }]
+      }
+      /* v8 ignore next -- the kinds are closed; this retains compile-time exhaustiveness. */
+      default: return assertNever(kind, 'unreal_play action')
+    }
+  })
+}
+
+/**
+ * The seconds that the steps of a call take by themselves: their waits and those between their events.
+ * @param steps - checked steps.
+ * @returns the seconds.
+ */
+export function plannedSeconds(steps: readonly PlayStep[]): number {
+  return steps.flatMap(step => step.actions).reduce((sum, action) => {
+    if (action.kind === 'wait') return sum + action.seconds
+    return sum + (action.kind === 'events' ? action.events.reduce((waits, event) => waits + (event.wait ?? 0), 0) : 0)
+  }, 0)
 }
 
 /** The steps of one call in one game. */
@@ -137,29 +225,34 @@ export interface Played {
  * @param steps - checked steps.
  * @returns the results and the shots.
  */
-export async function playSteps(play: Playthrough, steps: readonly StepArgs[]): Promise<Played> {
+export async function playSteps(play: Playthrough, steps: readonly PlayStep[]): Promise<Played> {
   const results: StepResult[] = []
   const shots: Shot[] = []
-  const count = steps.filter(step => step.shot === true).length
+  const count = steps.filter(step => step.shot).length
   const limit = AbortSignal.timeout(Math.max(1, play.deadline - Date.now()))
   const signal = AbortSignal.any([play.cancelled, limit])
   const { run } = play
   const size = pictureSize(run)
   for (const step of steps) {
     const from = run.logs.lastSeq
-    let reply: CodeReply | undefined
+    const replies: CodeReply[] = []
     let waited: Waited | undefined
     let shot: number | undefined
     let error: string | undefined
     try {
-      reply = await act(play, step, size, signal)
-      error = reply?.error
-      if (error === undefined) {
-        if (step.wait !== undefined && step.wait > 0) waited = await passTime(run, step.wait, signal)
-        if (step.shot === true) {
-          await run.wait({ frames: SHOT_FRAMES }, signal)
-          if (play.pictures) shot = shots.push(await takeShot(run, size, count, signal))
+      for (const action of step.actions) {
+        if (action.kind === 'wait') {
+          waited = await passTime(run, action.seconds, signal)
+          continue
         }
+        const reply = await act(play, action, size, signal)
+        if (reply !== undefined) replies.push(reply)
+        error = reply?.error
+        if (error !== undefined) break
+      }
+      if (error === undefined && step.shot) {
+        await run.wait({ frames: SHOT_FRAMES }, signal)
+        if (play.pictures) shot = shots.push(await takeShot(run, size, count, signal))
       }
     } catch (failure) {
       play.cancelled.throwIfAborted()
@@ -168,11 +261,12 @@ export async function playSteps(play: Playthrough, steps: readonly StepArgs[]): 
     // What the action printed, then what the game printed during the step: the action's output leaves out the lines that
     // the game's log holds.
     const printed = run.logs.filter(entry => entry.seq > from && entry.level === 'stdout').map(entry => entry.message)
-    const lines = [...reply?.output ?? [], ...printed]
-    const more = Math.max(0, lines.length - MAX_PRINTED) + (reply?.droppedOutput ?? 0)
+    const lines = [...replies.flatMap(reply => reply.output), ...printed]
+    const more = replies.reduce((sum, reply) => sum + (reply.droppedOutput ?? 0), Math.max(0, lines.length - MAX_PRINTED))
+    const value = replies.findLast(reply => reply.value !== null)?.value
     results.push({
       ...step.label === undefined ? {} : { label: step.label },
-      ...reply === undefined || reply.value === null ? {} : { value: clip(JSON.stringify(reply.value), VALUE_CHARS) },
+      ...value === undefined ? {} : { value: clip(JSON.stringify(value), VALUE_CHARS) },
       printed: [...lines.slice(0, MAX_PRINTED).map(line => clip(line, LINE_CHARS)), ...more > 0 ? [`… ${more} more lines`] : []],
       ...waited === undefined ? {} : { waited },
       ...shot === undefined ? {} : { shot },
@@ -218,14 +312,14 @@ export function pictureSize(run: GodotRun): { readonly width: number; readonly h
   return { width: width as number, height: height as number }
 }
 
-/** Do a step's action. */
+/** Do an action of a step in the game. */
 async function act(
-  { run, deadline }: Playthrough, step: StepArgs, size: { readonly width: number; readonly height: number }, signal: AbortSignal,
+  { run, deadline }: Playthrough, action: Exclude<StepAction, { readonly kind: 'wait' }>, size: { readonly width: number; readonly height: number },
+  signal: AbortSignal,
 ): Promise<CodeReply | undefined> {
-  if (step.python !== undefined) return await runGamePython(run, step.python, Math.max(1, deadline - Date.now()), signal)
-  if (step.console !== undefined) return await runConsole(run, step.console, signal)
-  if (step.events === undefined) return undefined
-  const events = gameEvents(step.events, size)
+  if (action.kind === 'python') return await runGamePython(run, action.code, Math.max(1, deadline - Date.now()), signal)
+  if (action.kind === 'console') return await runConsole(run, action.command, signal)
+  const events = gameEvents(action.events, size)
   const reply = await run.input(events, signal)
   if (!reply.timedOut) return undefined
   return { value: null, output: [], error: `The input reached its real-time limit after ${reply.events} of its ${events.length} events; the keys and buttons it held were released.` }

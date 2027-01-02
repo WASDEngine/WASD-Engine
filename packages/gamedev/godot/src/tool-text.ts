@@ -6,7 +6,7 @@ import type { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { IssueCounts } from './logs.ts'
-import type { CapturedScreenshot, ImageValue, ScreenshotValue } from './tool-parts.ts'
+import type { CapturedScreenshot, GameEnd, ImageValue, ScreenshotValue } from './tool-parts.ts'
 import type { GodotLogEntry } from './types.ts'
 
 /** Most characters of text in one tool result. */
@@ -41,11 +41,16 @@ export interface ReportedLogEntry extends ToolLogEntry {
 }
 
 /**
- * The closing report of a result: the errors and warnings logged since the Session's previous Godot call, first those
- * of the games that restarts replaced, with how many of them a full log discarded before a result listed them; or that
- * none were while a game runs.
+ * The closing report of a result: whether the call started the game that it needed, and the errors and warnings logged
+ * since the Session's previous Godot call, first those of the games that restarts replaced, with how many of them a full
+ * log discarded before a result listed them; or that none were while a game runs.
  */
 export interface Digest {
+  /**
+   * Set when the call started the game that it needed: `first` when none had run in the Session, and `again` for one that
+   * was stopped; absent when the game ran.
+   */
+  startedGame?: 'first' | 'again'
   /**
    * The new errors and warnings that the games which restarts replaced logged, equal entries counted once; absent when
    * there are none.
@@ -117,14 +122,21 @@ export function formatLogEntry(entry: ReportedLogEntry): string {
   return `${step}[${entry.level}${source}${count}] ${location}${entry.message}${lineText}${caller}`
 }
 
+/** What a result says of the game that its call started. */
+const STARTED_GAME: Readonly<Record<NonNullable<Digest['startedGame']>, string>> = {
+  first: 'The call started the game, since none had run in this Session.',
+  again: 'The call started the game again, with new state, since it had been stopped.',
+}
+
 /**
  * Format the closing report of a result.
  * @param digest - report fields.
- * @returns the new errors and warnings of the games that restarts replaced and of the current game, each list followed by
- *   how many of its entries a full log discarded, `No new errors or warnings.` when the report says that none are new,
- *   or an empty string.
+ * @returns whether the call started the game, then the new errors and warnings of the games that restarts replaced and of
+ *   the current game, each list followed by how many of its entries a full log discarded, or `No new errors or warnings.`
+ *   when the report says that none are new; an empty string for a report that says nothing.
  */
 export function formatDigest(digest: Digest): string {
+  const started = digest.startedGame === undefined ? [] : [STARTED_GAME[digest.startedGame]]
   const lines = [
     ...digest.newErrorsBeforeRestart === undefined ? [] : [
       'New errors and warnings that the game logged before it restarted:',
@@ -143,8 +155,8 @@ export function formatDigest(digest: Digest): string {
       ? []
       : [`The log was full and discarded ${describeIssueCounts(digest.dropped)} that no result listed; godot_logs shows the entries it still holds.`],
   ]
-  if (lines.length === 0) return digest.clean === true ? 'No new errors or warnings.' : ''
-  return lines.join('\n')
+  if (lines.length === 0 && digest.clean === true) lines.push('No new errors or warnings.')
+  return [...started, ...lines].join('\n')
 }
 
 /** A number of errors and warnings in words, such as `2 errors and 1 warning`; a count of 0 is left out. */
@@ -165,17 +177,19 @@ export function describeCodeError(message: string): string {
 }
 
 /**
- * Format the errors and warnings of a game's start.
+ * Format the errors and warnings of a game's start, or of the whole run of a game that ended meanwhile.
  * @param issues - the listed entries.
  * @param more - how many more groups of equal entries there are.
  * @param discarded - whether the full log discarded errors or warnings that the list lacks, which the closing report
  *   counts.
+ * @param ended - whether the game ended, so that the list is of its whole run.
  * @returns the list; for an empty one, the sentence that says none were logged, or nothing when the log discarded some.
  */
-export function formatStartupIssues(issues: readonly ReportedLogEntry[], more: number, discarded = false): string {
-  if (issues.length === 0) return discarded ? '' : 'No errors or warnings were logged while importing and starting.'
+export function formatStartupIssues(issues: readonly ReportedLogEntry[], more: number, discarded = false, ended = false): string {
+  const span = ended ? '' : ' while importing and starting'
+  if (issues.length === 0) return discarded ? '' : `No errors or warnings were logged${span}.`
   const rest = more > 0 ? `\n… and ${more} more; read them with godot_logs.` : ''
-  return `Errors and warnings logged while importing and starting:\n${issues.map(formatLogEntry).join('\n')}${rest}`
+  return `Errors and warnings logged${span}:\n${issues.map(formatLogEntry).join('\n')}${rest}`
 }
 
 /**
@@ -187,6 +201,29 @@ export function formatPrinted(printed: { readonly printed?: readonly string[]; r
   if (printed.printed === undefined) return ''
   const more = printed.morePrinted === undefined ? '' : `\n… and ${printed.morePrinted} more lines; read them with godot_logs.`
   return `Printed:\n${printed.printed.join('\n')}${more}`
+}
+
+/**
+ * Say how a game ended that quit or was stopped before the call that used it was done.
+ * @param end - why the game ended and how long it ran.
+ * @returns one or two sentences.
+ */
+export function describeEnd(end: GameEnd): string {
+  return end.seconds === undefined ? end.reason : `${end.reason} It ran for ${end.seconds.toFixed(2)} s.`
+}
+
+/**
+ * Format the last lines that a game printed before it ended, as a section of a result.
+ * @param printed - the lines and how many were left out before them.
+ * @returns the lines, or the sentence that says the game printed nothing.
+ */
+export function formatLastPrinted(printed: { readonly printed?: readonly string[]; readonly morePrinted?: number }): string {
+  const { printed: lines, morePrinted } = printed
+  if (lines === undefined) return 'The game printed nothing.'
+  const head = morePrinted === undefined
+    ? 'The game printed:'
+    : `The game printed ${morePrinted + lines.length} lines, which godot_logs shows; the last ${lines.length}:`
+  return `${head}\n${lines.join('\n')}`
 }
 
 /** Join text sections and keep them within a budget. */

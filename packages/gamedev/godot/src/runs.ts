@@ -3,10 +3,11 @@
  * warnings to the Session stand, the errors and warnings of replaced runs that no result reported yet, and the
  * coordinate frame of its latest screenshot; and the watchers of the follow streams of each Session id, which need
  * no live Agent. Starts and stops of one Session are serialized, and the admission of starts across Sessions too; a
- * start that finds every run slot taken first stops the game that an agent started and that has gone unused longest,
- * when it has gone unused long enough. A start may wait for a run slot or for memory, for as long as its caller allows,
- * outside its Session's serialization: other starts may take a slot meanwhile, and a later start or stop of the
- * Session, or its close, ends the wait. Disposal of the Agent or of the registry stops the Session's run.
+ * start that finds too few run slots free, or too little memory, first stops games that agents started and that have
+ * gone unused long enough, the one unused longest first. A start may wait for run slots or for memory, for as long as
+ * its caller allows, outside its Session's serialization: starts that wait for slots take them in the order in which
+ * they came, and a later start or stop of the Session, or its close, ends the wait. Disposal of the Agent or of the
+ * registry stops the Session's run.
  * @module @deepseek-ai/dsh-godot/src/runs
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -17,6 +18,7 @@ import { delay } from './abort.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { GODOT_ERROR, GodotError } from './errors.ts'
 import { addIssues, countIssues, type ReportMark, type UnreportedIssues } from './logs.ts'
+import { mebibytes } from './performance.ts'
 import type { GodotRun } from './run.ts'
 import type { GodotRuntimeKind, GodotRunView } from './types.ts'
 
@@ -95,19 +97,19 @@ export class TooManyRunsError extends HarnessError {
   override name = 'TooManyRunsError'
 
   /**
-   * @param limit - most games that run at once on this computer.
+   * @param limit - run slots of this computer: the most games that run at once when each takes one.
    * @param idleStopMs - how long a game that an agent started must go unused before a start stops it; 0 when starts
    *   stop none.
    * @param waitedMs - how long the start waited for a game to end or make room; 0 when it did not wait.
+   * @param largest - most run slots that one of the games takes, the one that did not start included.
    */
-  constructor(readonly limit: number, idleStopMs = 0, waitedMs = 0) {
-    const games = `${limit} ${limit === 1 ? 'game' : 'games'}`
-    const run = limit === 1 ? 'runs' : 'run'
+  constructor(readonly limit: number, idleStopMs = 0, waitedMs = 0, largest = 1) {
+    const games = describeLimit(limit, largest)
     const idle = idleStopMs > 0 ? ` A game that an agent started makes room once it has gone unused for ${describeMinutes(idleStopMs)}.` : ''
     super(waitedMs > 0
-      ? `${games} of other Sessions kept running, as many as this computer runs at once, for the ${describeMinutes(waitedMs)} that this start `
-        + `waited for one to end or make room.${idle} Start the game again later, or ask the user to stop a game that they no longer need.`
-      : `${games} already ${run}, as many as this computer runs at once; stop one before starting another.${idle}`,
+      ? `This computer runs at most ${games}, and games of other Sessions left no room for this one during the ${describeMinutes(waitedMs)} `
+        + `that its start waited.${idle} Start the game again later, or ask the user to stop a game that they no longer need.`
+      : `This computer runs at most ${games}, and games of other Sessions leave no room for this one; stop one before starting another.${idle}`,
     GODOT_ERROR.tooManyRuns)
   }
 }
@@ -116,6 +118,12 @@ export class TooManyRunsError extends HarnessError {
 function describeMinutes(ms: number): string {
   const [count, unit] = ms < 60_000 ? [Math.max(1, Math.round(ms / 1000)), 'second'] : [Math.round(ms / 60_000), 'minute']
   return `${String(count)} ${unit}${count === 1 ? '' : 's'}`
+}
+
+/** The run limit as messages give it, such as `4 games at once`, and how many of them a game with more run slots counts as. */
+function describeLimit(limit: number, largest: number): string {
+  const games = `${String(limit)} ${limit === 1 ? 'game' : 'games'} at once`
+  return largest > 1 ? `${games}, a larger one counting as ${String(largest)}` : games
 }
 
 /** The computer has too little memory available to start a Godot process. Its code is `LOW_MEMORY`. */
@@ -128,14 +136,13 @@ export class LowMemoryError extends HarnessError {
    * @param waitedMs - how long the start waited for memory; 0 when it did not wait.
    */
   constructor(what: string, readonly shortage: MemoryShortage, waitedMs = 0) {
-    const waited = waitedMs > 0 ? `WASD Engine waited ${describeMinutes(waitedMs)} for memory before it gave up.` : ''
-    super(lowMemoryMessage(what, shortage, waited), GODOT_ERROR.lowMemory)
+    super(lowMemoryMessage(what, shortage, waitedMs), GODOT_ERROR.lowMemory)
   }
 }
 
 /** How long one start waits for room before it fails. */
 export interface AdmissionWait {
-  /** Milliseconds that the start waits for a run slot while the games of other Sessions use every slot; 0 fails at once. */
+  /** Milliseconds that the start waits for run slots while games of other Sessions leave too few; 0 fails at once. */
   readonly slotMs: number
   /** Milliseconds that the start waits for memory while the computer has too little available; 0 fails at once. */
   readonly memoryMs: number
@@ -145,16 +152,16 @@ export interface AdmissionWait {
 
 /** How the registry admits starts across Sessions. */
 export interface GodotSessionsOptions {
-  /** Most runs whose game may live at once across Sessions; a run counts until it ended. */
+  /** Run slots for the runs whose game lives at once across Sessions; a run holds its slots until it ended. */
   readonly maxRuns: number
   /**
    * The memory that a start lacks, asked after the Session's previous run ended, before each start that `maxRuns`
-   * allows; undefined lets the start proceed.
+   * allows, and again after each game that it stopped; undefined lets the start proceed.
    */
   readonly memoryShortage: () => MemoryShortage | undefined
   /**
    * How long a game that an agent started must have gone unused, shown in no view and serving no request, before a
-   * start that finds every run slot taken stops it; 0 makes such a start wait or fail instead.
+   * start that finds too few run slots free, or too little memory, stops it; 0 makes such a start wait or fail instead.
    */
   readonly idleStopMs: number
   /** Milliseconds between the checks of available memory while a start waits for it. */
@@ -316,17 +323,34 @@ type Admission =
   | { readonly kind: 'slot' }
   | { readonly kind: 'memory'; readonly shortage: MemoryShortage }
 
+/** One start that asks for admission. */
+interface StartRequest {
+  readonly session: GodotSession
+  /** Launches the new run. */
+  readonly create: () => GodotRun
+  /** Run slots that the new run takes. */
+  readonly slots: number
+  /** Whether the start takes free slots before the starts that wait for them. */
+  passes: boolean
+  /** Sequence number of the previous run's newest entry when the start stopped it. */
+  stoppedAt?: number
+}
+
 /** Registry of the Godot state of every live Agent, and of the follow-stream watchers of every Session id. */
 export class GodotSessions {
   private readonly byAgent = new Map<Agent, GodotSession>()
   private readonly releases = new Map<GodotSession, () => Promise<void>>()
-  /** Runs whose process may still live, also those of Sessions that closed while their game stops. */
-  private readonly live = new Set<GodotRun>()
+  /** The run slots of each run whose process may still live, also of Sessions that closed while their game stops. */
+  private readonly live = new Map<GodotRun, number>()
+  /** The ending runs whose slots the next run of their Session takes, which no other start may take meanwhile. */
+  private readonly kept = new Map<GodotSession, { readonly run: GodotRun; readonly slots: number }>()
+  /** The starts that wait for run slots, in the order in which they take them. */
+  private readonly line: StartRequest[] = []
   /** Watchers per Session id; a Session id keeps its watchers while its Agent comes and goes. */
   private readonly watchers = new Map<SessionId, Set<SessionWatcher>>()
   /** The admission of the latest start; starts across Sessions are admitted one at a time. */
   private admission: Promise<unknown> = Promise.resolve()
-  /** Wakes the starts that wait for room, once a run ended. */
+  /** Wakes the starts that wait for room, once a run ended or a start left the line. */
   private readonly waiting = new Set<() => void>()
   private disposing: Promise<void> | undefined
 
@@ -408,44 +432,57 @@ export class GodotSessions {
   }
 
   /**
-   * Replace the Session's run: stop the current one, then create the next. When the games of other Sessions use every
-   * run slot, the start first stops the game that an agent started, that no view shows and no request uses, and that
-   * has gone unused longest, once it has gone unused for `idleStopMs`; that game's view then says why it stopped. A
-   * start that finds no slot, or too little memory, checks again whenever a run ends, a game may have gone unused long
-   * enough, or `memoryRecheckMs` passed, for as long as `wait` allows. It waits outside the Session's serialization:
-   * other starts may take a slot meanwhile, and a later start or stop of the Session, or its close, ends the wait, which
-   * fails the start without waiting for it. The errors and warnings of the replaced run that no result reported stay
-   * with the Session for the next report.
+   * Replace the Session's run: stop the current one, then create the next. When too few run slots are free, or too little
+   * memory is available, the start first stops games that an agent started, that no view shows and no request uses, and
+   * that have gone unused for `idleStopMs`, the one unused longest first, and for run slots only when that frees enough;
+   * those games' views then say why they stopped. A start that still finds too few slots or too little memory checks again
+   * whenever a run ends, a game may have gone unused long enough, or `memoryRecheckMs` passed, for as long as `wait`
+   * allows. Starts that wait for slots take them in the order in which they came, and so does a later start of an agent,
+   * also one whose Session's game it just stopped. A start without `wait`, and the restart of a game that a view shows,
+   * goes before them and keeps the slots of the game that it replaces. A start waits outside the Session's serialization:
+   * a later start or stop of the Session, or its close, ends the wait, which fails the start without waiting for it. The
+   * errors and warnings of the replaced run that no result reported stay with the Session for the next report.
    * @param session - Session state.
    * @param create - launches the new run; called only when the limit and memory allow it.
-   * @param wait - how long the start waits for a slot and for memory, and its cancellation; without it the start fails at once.
+   * @param wait - how long the start waits for slots and for memory, and its cancellation; without it the start fails at once.
+   * @param slots - run slots that the new run takes, at least 1; it takes at most all of `maxRuns`.
    * @returns the new run, launched but not necessarily started.
-   * @throws {TooManyRunsError} when the games of other Sessions, also of closed Sessions whose game still stops,
-   * use every run slot and none of them may be stopped, after `wait.slotMs`.
+   * @throws {TooManyRunsError} when the games of other Sessions, also of closed Sessions whose game still stops, leave too
+   * few run slots and may not be stopped, after `wait.slotMs`.
    * @throws {LowMemoryError} when the computer has too little memory available, after `wait.memoryMs`.
    * @throws {GodotError} with the code `GODOT_GAME_ENDED` when a later start or stop of the Session ended the wait.
    * @throws {GodotSessionError} when the Session closed before the start attached its run.
    */
-  async replace(session: GodotSession, create: () => GodotRun, wait?: AdmissionWait): Promise<GodotRun> {
+  async replace(session: GodotSession, create: () => GodotRun, wait?: AdmissionWait, slots = 1): Promise<GodotRun> {
     session.cancelWaitingStart(startEnded('start'))
     const superseded = wait === undefined ? undefined : session.noteWaitingStart()
+    const start: StartRequest = { session, create, slots: Math.min(slots, this.options.maxRuns), passes: wait === undefined }
     try {
-      let stoppedAt: number | undefined
       let admission = await session.serialize(async () => {
         const previous = session.run
-        stoppedAt = previous === undefined || previous.terminal ? undefined : previous.logs.lastSeq
-        await previous?.stop()
-        return await this.admit(session, create, stoppedAt)
+        if (previous === undefined || previous.terminal) return await this.admit(start)
+        start.stoppedAt = previous.logs.lastSeq
+        start.passes ||= previous.shown
+        if (start.passes) this.kept.set(session, { run: previous, slots: this.live.get(previous) ?? 0 })
+        try {
+          await previous.stop()
+          return await this.admit(start)
+        } finally {
+          this.kept.delete(session)
+        }
       })
-      // Milliseconds that this start waited for a run slot and for memory.
+      // Only the slots of the game that it replaced let a start of an agent go before those that wait.
+      start.passes = wait === undefined
+      // Milliseconds that this start waited for run slots and for memory.
       const waited = { slot: 0, memory: 0 }
       while (admission.kind !== 'run') {
         const allowed = (admission.kind === 'slot' ? wait?.slotMs : wait?.memoryMs) ?? 0
         if (wait === undefined || superseded === undefined || waited[admission.kind] >= allowed) {
           throw admission.kind === 'slot'
-            ? new TooManyRunsError(this.options.maxRuns, this.options.idleStopMs, waited.slot)
+            ? new TooManyRunsError(this.options.maxRuns, this.options.idleStopMs, waited.slot, Math.max(start.slots, ...this.live.values()))
             : new LowMemoryError('the game', admission.shortage, waited.memory)
         }
+        if (admission.kind === 'slot' && !this.line.includes(start)) this.line.push(start)
         const recheck = admission.kind === 'slot' ? this.untilStoppable() : this.options.memoryRecheckMs
         const paused = Date.now()
         await this.untilRunEnds(Math.min(allowed - waited[admission.kind], recheck), AbortSignal.any([wait.signal, superseded.signal]))
@@ -454,41 +491,50 @@ export class GodotSessions {
           // A later start or stop, or the caller's cancellation, that came while this admission waited for its turn ended the wait too.
           superseded.signal.throwIfAborted()
           wait.signal.throwIfAborted()
-          return await this.admit(session, create, stoppedAt)
+          return await this.admit(start)
         })
       }
       return admission.run
     } finally {
       superseded?.release()
+      const place = this.line.indexOf(start)
+      if (place >= 0) {
+        this.line.splice(place, 1)
+        this.wakeWaiting()
+      }
     }
   }
 
   /**
    * Admit a start of a Session that is still open, in its turn among the admissions of every Session: create its run
    * and make it the Session's run, or say why the start may not proceed now.
-   * @param session - Session state.
-   * @param create - launches the new run.
-   * @param stoppedAt - sequence number of the previous run's newest entry when the start stopped it.
+   * @param start - the start.
    * @returns the admission.
    * @throws {GodotSessionError} when the Session closed.
    */
-  private async admit(session: GodotSession, create: () => GodotRun, stoppedAt: number | undefined): Promise<Admission> {
+  private async admit(start: StartRequest): Promise<Admission> {
     return await this.admitted(async (): Promise<Admission> => {
+      const { session } = start
       if (session.closed) throw sessionClosed()
-      const refusal = await this.refusal()
+      const refusal = await this.refusal(start)
       if (refusal !== undefined) return refusal
-      const run = create()
-      this.live.add(run)
+      const run = start.create()
+      this.live.set(run, start.slots)
       void run.whenEnded().then(() => {
         this.live.delete(run)
-        for (const wake of [...this.waiting]) wake()
+        this.wakeWaiting()
       })
-      session.attach(run, stoppedAt)
+      session.attach(run, start.stoppedAt)
       return { kind: 'run', run }
     })
   }
 
-  /** Run a start's admission after the admissions of earlier starts settled, so two starts never take one free slot. */
+  /** Have every start that waits for room look for it again. */
+  private wakeWaiting(): void {
+    for (const wake of [...this.waiting]) wake()
+  }
+
+  /** Run an admission after the earlier ones settled, so two starts never take one free slot, nor stop games for one shortage. */
   private admitted<T>(operation: () => Promise<T>): Promise<T> {
     const task = this.admission.then(operation)
     this.admission = task.catch(() => {
@@ -498,36 +544,93 @@ export class GodotSessions {
   }
 
   /**
-   * Find why a start may not proceed now, first making room for it when every run slot is taken.
+   * Find why a start may not proceed now, first stopping unused games when too few run slots are free or too little memory
+   * is available.
+   * @param start - the start.
    * @returns the refusal, or undefined when the start may proceed.
    */
-  private async refusal(): Promise<Exclude<Admission, { readonly kind: 'run' }> | undefined> {
-    if (this.live.size >= this.options.maxRuns && !(await this.makeRoom())) return { kind: 'slot' }
-    const shortage = this.options.memoryShortage()
-    return shortage === undefined ? undefined : { kind: 'memory', shortage }
+  private async refusal(start: StartRequest): Promise<Exclude<Admission, { readonly kind: 'run' }> | undefined> {
+    const first = this.line[0]
+    if (!start.passes && first !== undefined && first !== start) return { kind: 'slot' }
+    if (!(await this.makeRoom(start))) return { kind: 'slot' }
+    for (;;) {
+      const shortage = this.options.memoryShortage()
+      if (shortage === undefined) return undefined
+      if (!(await this.stopForMemory(shortage))) return { kind: 'memory', shortage }
+    }
   }
 
   /**
-   * Stop the game that an agent started and that has gone unused longest, when it has gone unused for `idleStopMs`.
+   * Stop a game to free memory for other work: the one that an agent started and that has gone unused longest, once it has
+   * gone unused for `idleStopMs`.
+   * @param shortage - the memory available and needed, which the game's view then names.
    * @returns whether a game stopped.
    */
-  private async makeRoom(): Promise<boolean> {
-    const now = Date.now()
-    let idlest: GodotRun | undefined
-    let since = Number.POSITIVE_INFINITY
-    for (const run of this.live) {
-      const idle = run.idleSince()
-      if (idle === undefined || run.view().startedBy !== 'agent' || now - idle < this.options.idleStopMs || idle >= since) continue
-      idlest = run
-      since = idle
-    }
-    if (this.options.idleStopMs === 0 || idlest === undefined) return false
-    const { maxRuns } = this.options
-    const games = maxRuns === 1 ? 'game' : 'games'
-    await idlest.stopWith(`WASD Engine stopped this game to start another Session's game: this computer runs at most ${String(maxRuns)} ${games} `
-      + `at once, and this one had gone unused for ${describeMinutes(now - since)}. Call ${idlest.runTool} to start it again.`)
-    this.live.delete(idlest)
+  freeMemory(shortage: MemoryShortage): Promise<boolean> {
+    return this.admitted(async () => await this.stopForMemory(shortage))
+  }
+
+  /** {@link GodotSessions.freeMemory} within an admission. */
+  private async stopForMemory(shortage: MemoryShortage): Promise<boolean> {
+    const unused = this.unused()[0]
+    if (unused === undefined) return false
+    await this.stopUnused(unused, 'to free memory', `the computer had ${mebibytes(shortage.availableBytes)} available, less than the `
+      + `${mebibytes(shortage.requiredBytes)} that the next start needs, and this game`)
     return true
+  }
+
+  /**
+   * Free the run slots that a start needs, stopping unused games when that frees enough.
+   * @param start - the start; the slots that another Session's restart keeps are not free.
+   * @returns whether the slots are free.
+   */
+  private async makeRoom(start: StartRequest): Promise<boolean> {
+    const { maxRuns } = this.options
+    for (;;) {
+      const missing = this.taken(start.session) + start.slots - maxRuns
+      if (missing <= 0) return true
+      const unused = this.unused()
+      const [longest] = unused
+      if (longest === undefined || unused.reduce((sum, run) => sum + (this.live.get(run) ?? 0), 0) < missing) return false
+      const limit = describeLimit(maxRuns, Math.max(start.slots, ...this.live.values()))
+      await this.stopUnused(longest, 'to start another Session\'s game', `this computer runs at most ${limit}, and this one`)
+    }
+  }
+
+  /** The run slots that are not free for a start of a Session: those of the live runs, and those that other restarts keep. */
+  private taken(session: GodotSession): number {
+    let taken = 0
+    for (const slots of this.live.values()) taken += slots
+    // A run that is still live counts already.
+    for (const [keeper, { run, slots }] of this.kept) if (keeper !== session && !this.live.has(run)) taken += slots
+    return taken
+  }
+
+  /** The live games that a start may stop: those that agents started, unused for `idleStopMs`, the one unused longest first. */
+  private unused(): GodotRun[] {
+    const { idleStopMs } = this.options
+    if (idleStopMs === 0) return []
+    const now = Date.now()
+    return [...this.live.keys()]
+      .flatMap((run) => {
+        const since = run.idleSince()
+        return since === undefined || run.view().startedBy !== 'agent' || now - since < idleStopMs ? [] : [{ run, since }]
+      })
+      .toSorted((a, b) => a.since - b.since)
+      .map(({ run }) => run)
+  }
+
+  /**
+   * Stop an unused game, and say why in its view.
+   * @param run - the game, as {@link GodotSessions.unused} found it.
+   * @param purpose - what it stops for, such as `to free memory`.
+   * @param reason - why that stops a game, up to the words that say how long it had gone unused.
+   */
+  private async stopUnused(run: GodotRun, purpose: string, reason: string): Promise<void> {
+    const since = run.idleSince() ?? Date.now()
+    await run.stopWith(`WASD Engine stopped this game ${purpose}: ${reason} had gone unused for ${describeMinutes(Date.now() - since)}. `
+      + `Call ${run.runTool} to start it again.`)
+    this.live.delete(run)
   }
 
   /**
@@ -540,7 +643,7 @@ export class GodotSessions {
     if (idleStopMs === 0) return Number.POSITIVE_INFINITY
     const now = Date.now()
     let soonest = idleStopMs
-    for (const run of this.live) {
+    for (const run of this.live.keys()) {
       const idle = run.idleSince()
       if (idle !== undefined && run.view().startedBy === 'agent') soonest = Math.min(soonest, idle + idleStopMs - now)
     }
@@ -548,7 +651,7 @@ export class GodotSessions {
   }
 
   /**
-   * Wait until a run ends or `ms` passed.
+   * Wait until a run ends, a start leaves the line, or `ms` passed.
    * @param ms - the longest wait.
    * @param signal - ends the wait with its reason.
    */
@@ -560,7 +663,7 @@ export class GodotSessions {
       await delay(ms, AbortSignal.any([signal, ended.signal]))
     } catch (error) {
       signal.throwIfAborted()
-      // A run that ended woke the wait.
+      // A run that ended, or a start that left the line, woke the wait.
       if (!ended.signal.aborted) throw error
     } finally {
       this.waiting.delete(wake)

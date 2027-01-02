@@ -198,7 +198,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 `run_script` 在独立的 Blender 进程中运行一个 Python 文件，运行方式与 `blender --background --factory-startup --python <file> -- <args>` 相同：适用于批量工作（例如处理大量模型或动画），以及否则会长时间占用 Session 工作进程的长任务。每次运行从 Blender 的默认场景开始，或从 `blend` 指定的 `.blend` 文件开始（打开该文件时不运行其中存储的脚本），并随脚本结束而结束；它从不读取或更改 Session 的场景。脚本以 `__main__` 身份在自己所在的文件夹中运行，该文件夹也排在 `sys.path` 的最前面，`sys.argv` 被设为 `[<script>, '--', <args>...]`，并且可以像 `execute_python` 的代码一样导入 `wasd_addons` 和 `wasd_model` 库。运行的退出码即脚本的退出码：脚本运行结束时为 0；脚本调用 `sys.exit` 时为传入的值；该值超出 0 到 255 的范围或发生未捕获的异常时为 1，异常的 traceback 从脚本的第一帧开始。
 
-`args` 给出单次运行的参数；`runs` 是由包含 `args` 与 `name` 的 1 到 64 个条目组成的列表，改为按每个条目各运行一次脚本。所有调用的运行共享服务器的运行位置，数量为 `maxScripts`、`scriptMemoryBytes` 与 `scriptCores` 经 `processLimit` 得出的上限，按到达顺序分配：按默认设置，8 GiB 内存、8 个逻辑处理器的电脑同时运行四个，只有 4 个逻辑处理器的电脑运行两个。只有电脑可用内存不少于 `minAvailableMemoryBytes` 时运行才会启动；否则它不启动，其结果说明原因。`timeout_seconds` 限制每次运行，默认为 `requestTimeoutMs`；在服务器中有工作进程启动或脚本运行加载过该运行时之前（例如 Desktop 应用解包运行时或 uv 安装它之后的第一次运行），每次运行在此之外还获得 `firstStartupTimeoutMs` 与 `startupTimeoutMs` 之差（默认 150 s），用于先加载 Blender，`summary.json` 以该运行的 `loadMs` 给出这段额外时间；运行结束即算作已加载该运行时。一次调用的所有运行都在 `toolCallTimeoutMs` 减去 30 s 之内结束：届时尚未开始的运行不再开始（包括仍在等待其他调用的运行所占位置的运行，结果会立即将其报告为 `not-started`），仍在运行的运行被停止。被取消的调用会停止其运行。没有任何运行完成的调用为错误结果：每次运行都以非 0 的退出码结束时（例如脚本抛出未捕获的异常或调用 `sys.exit`，或 Blender 无法打开 `blend` 文件），其失败代码为 `SCRIPT_ERROR`；每次运行都在其时限处被停止时，失败代码为 `WORKER_TIMEOUT`。
+`args` 给出单次运行的参数；`runs` 是由包含 `args` 与 `name` 的 1 到 64 个条目组成的列表，改为按每个条目各运行一次脚本。所有调用的运行共享服务器的运行位置，数量为 `maxScripts`、`scriptMemoryBytes` 与 `scriptCores` 经 `processLimit` 得出的上限，按到达顺序分配：按默认设置，8 GiB 内存、8 个逻辑处理器的电脑同时运行四个，只有 4 个逻辑处理器的电脑运行两个。只有电脑可用内存不少于 `minAvailableMemoryBytes` 时运行才会启动。它占着自己的位置，最多为此等待 `memoryWaitMs`，之后不再启动，其结果说明原因；在此之前开始的调用的其他运行也不再等待内存。`timeout_seconds` 限制每次运行，默认为 `requestTimeoutMs`；在服务器中有工作进程启动或脚本运行加载过该运行时之前（例如 Desktop 应用解包运行时或 uv 安装它之后的第一次运行），每次运行在此之外还获得 `firstStartupTimeoutMs` 与 `startupTimeoutMs` 之差（默认 150 s），用于先加载 Blender，`summary.json` 以该运行的 `loadMs` 给出这段额外时间；运行结束即算作已加载该运行时。一次调用的所有运行都在 `toolCallTimeoutMs` 减去 30 s 之内结束：届时尚未开始的运行不再开始（包括仍在等待其他调用的运行所占位置的运行，结果会立即将其报告为 `not-started`），仍在运行的运行被停止。被取消的调用会停止其运行。没有任何运行完成的调用为错误结果：每次运行都以非 0 的退出码结束时（例如脚本抛出未捕获的异常或调用 `sys.exit`，或 Blender 无法打开 `blend` 文件），其失败代码为 `SCRIPT_ERROR`；每次运行都在其时限处被停止时，失败代码为 `WORKER_TIMEOUT`。
 
 每次调用把结果保存在 `dataRoot` 下的 `script-runs/<time>-<6 位十六进制数字>/` 中：`summary.json` 是该调用的报告；每次运行各有一个文件夹 `<n>` 或 `<n>-<name>`，其中 `output.log` 合并保存该运行的标准输出与标准错误（最多 `scriptLogBytes`），`files/` 用于存放运行写出的文件，运行从环境变量 `WASD_OUTPUT_DIR` 得到它的路径。每次运行还有一个 `blender-user` 文件夹作为其 `BLENDER_USER_RESOURCES`，以及一个 `tmp` 文件夹作为其 `TMPDIR`、`TEMP` 与 `TMP`，存放 Blender 和 Python 的 `tempfile` 的临时文件；两者都在运行结束时删除，运行被停止时也是如此，当时无法删除的文件夹随调用的文件夹一并删除。结果说明每次运行的结束方式（`finished`、`failed`、`timed-out` 或 `not-started`），以及它的退出码或信号、最后一行输出和最多 5 个文件；单次运行时列出最多 50 个文件，并引用其输出的最后 6,000 个字符。没有任何运行完成时，结果为错误结果。
 
@@ -214,6 +214,8 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 每个模型都由 `wasd_model.finish` 以同样的方式收尾：它为每个部件设置只做平移的枢轴点，移除每个部件中被它自己的面遮住的面，遵守 `options(tris=...)` 设定的三角面预算，把模型所有要烘焙的材质排进一张 256 到 2,048 像素的纹理图集，密度为每米 `options(density=...)` 像素（默认 512），并把颜色、粗糙度与金属度以及法线烘焙进去；发光材质保留自己的一张小纹理及其强度。在叠加色调和缝隙阴影之前，`finish` 把每个 `material` 预设的图案朝其中间色调的亮度提亮（给了 `color2` 时为两个色调在线性空间中的平均值），最多提亮到 2.5 倍，提亮多少按每种图案在一个没有磨损和污垢的平面上测量一次；它从不调暗图案，并在图案最亮的 2% 达到满亮度时停止，因此浅色或高饱和的颜色烘焙出来会更暗。`pbr` 纹理集保留其贴图的颜色。色调随后混合在烘焙出的颜色之上，缝隙阴影再把最深的缝隙和凹处按 `options(ao=...)` 调暗，默认调暗一半；`.glb` 把这层阴影带在颜色里，没有遮蔽纹理。然后 `finish` 导出 `.glb`、保存 `.blend`、按 Godot 的坐标轴测量模型，并渲染模型的图片。`.glb`、`.blend` 和测量数据一起就位：脚本抛出异常或模型无法收尾时，这些路径上的文件都不会改变，调用中的其他模型仍会构建。不是有限数的数字（NaN 或无穷大）会在脚本给出它的地方使模型失败，并抛出指明函数和参数的 `ValueError`，例如 `box: size must be finite numbers`；测量数据并非全是有限数时，`finish` 也会使模型失败，因此测量数据总是严格的 JSON。
 
 `models` 列出 1 到 16 个模型，每个模型有自己的 `script`、`glb` 路径（文件名去掉 `.glb` 即为模型名）、可选的 `blend` 路径（默认为脚本路径改以 `.blend` 结尾）、最多 16 个 `args` 以及 `replace`；测量数据以 `.json` 文件保存在 `.blend` 旁边，并记录这次构建写出的 `.glb` 和 `.blend` 的 SHA-256，因此其他 agent 不必构建模型就能读取它的尺寸、部件和空物体。脚本位于其 `.glb` 所在游戏项目（`.glb` 之上最近的、含 `project.godot` 文件的文件夹）之外的已构建模型，会在该项目的 `assets/blend/<脚本所在文件夹名>/` 中保留一份源文件副本（该文件夹已保存另一个同名文件夹的副本时，改用 `assets/blend/<该名称>-<8 位十六进制数字>/`，数字取自脚本所在文件夹真实路径的 SHA-256 的开头）：脚本、它在行首导入的旁边的 `.py` 文件及这些文件再导入的文件，以及不在项目内的 `.blend` 和 `.json`；缺少时在 `assets/blend/` 中创建的空 `.gdignore` 让 Godot 不导入这些副本。副本只替换先前的副本写在那里且此后未改动的文件（项目的 `.wasdengine/blend-copies.json` 记录每份副本的 SHA-256，以及每个副本文件夹所保存的脚本文件夹真实路径的 SHA-256），或字节完全相同的文件；文件系统不区分字母大小写时（macOS 和 Windows 默认如此），记录中的路径也不区分。只要有其他文件挡在那里，或挡在那里的文件在副本就位之前发生改动，该模型的文件一份都不复制，结果会列出留下的每个文件。所有 Session 和 agent 的调用依次复制副本，每个模型的副本一就位就会记入记录。辅助 agent 把脚本写在可能被清除的临时文件之中，而之后修改模型要从它的脚本开始。在任何运行开始之前，工具会拒绝这些调用：两个模型会写入同一个 `.glb` 或 `.blend` 文件（仅大小写不同也算），脚本或 `sheet_with` 文件不存在，以及给出 `sheet_with` 却没有 `sheet`。
+
+多于一行的 `script` 就是代码本身，而不是路径。在任何运行开始之前，工具把它保存为 `.glb` 所在游戏项目的 `assets/blend/` 中的 `<.glb 的名称>.py`，`.glb` 不在任何项目中时则保存在它旁边；结果会写出该文件，agent 之后从它修改模型。文件的最后一行写明模型和代码的 SHA-256，因此之后调用的代码只在没有人改动过该文件时替换它；代码会写到另一个脚本所在之处，或两个模型的代码会写入同一个文件时，工具拒绝该调用。
 
 构建只替换由构建写出的文件。在脚本运行之前，以及文件就位之前，构建都会检查：测量数据路径上的 `.json` 含有测量数据以外的内容时（无论 `replace` 为何），或者模型未设置 `replace` 而其路径上的 `.glb` 或 `.blend` 不是那里的测量数据记录了其 SHA-256 的那个文件时（例如在会话中绑定了骨骼的 `.blend` 或从中导出的 `.glb`，或者那里没有测量数据），构建使模型失败，且不写出任何文件。其错误写明它保留的每个文件，并说明应给模型其他路径或设置 `replace`。构建开始记录 SHA-256 之前的测量数据，代表比它们新不超过 2 s 的 `.glb` 或 `.blend`、大小与其所记相同的 `.glb`，以及没有骨架、只含其所列动作的 `.blend`。在会话中调用的 `finish` 会替换 `.glb` 和 `.blend`，除非传入 `replace=False`，但从不替换这样的 `.json`。
 
@@ -330,6 +332,7 @@ GLB 最后放入，从不覆盖已有文件。对于 Godot 项目，导入设置
 | [`src/tools.ts`](src/tools.ts) | 工具声明、工作进程请求、回复校验、结果文本和图像文件 |
 | [`src/scripts.ts`](src/scripts.ts) | `run_script` 的运行：共享的运行位置、调用与运行文件夹、进程和报告 |
 | [`src/models.ts`](src/models.ts) | `build_models`：参数、它检查的路径、规格文件、模型与总览图的运行，以及结果文本和图片 |
+| [`src/model-scripts.ts`](src/model-scripts.ts) | `build_models` 调用以代码形式给出的脚本的文件，以及文件所在的游戏项目 |
 | [`src/model-uploads.ts`](src/model-uploads.ts) | 模型上传：在 `model-uploads/` 下移交已构建的模型（服务器开始移交后不等待其完成）、名称及其测量数据的摘要、登录信息的读取，以及宿主插件带暂停与发送次数上限的上传器 |
 | [`src/script-runs.ts`](src/script-runs.ts) | 供其他工具的请求使用的脚本运行：等待运行时和服务器、构建的顺序及其内存，以及完成的 GLB 如何放入项目 |
 | [`src/make-human.ts`](src/make-human.ts) | `game_create_human` 背后的处理程序 |
@@ -385,7 +388,7 @@ python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests
 
 #### Token 影响
 
-18 个声明合计约 22,700 个字符的 JSON（含名称），其中 `edit_video` 约占 5,200 个，`build_models` 约占 2,900 个，在服务器的工具保持注册期间进入每个请求。
+18 个声明合计约 22,700 个字符的 JSON（含名称），其中 `edit_video` 约占 5,100 个，`build_models` 约占 3,200 个，在服务器的工具保持注册期间进入每个请求。
 
 #### KV Cache 影响
 

@@ -31,7 +31,7 @@ export const MCP_INSTRUCTIONS = 'image_generate makes images for the user\'s gam
 const MCP_TEXTS: ParameterTexts = {
   path: 'For a single image: absolute path of the file to write, such as <game project>/art/items/potion.png.',
   images: 'Absolute paths of existing images, or of a folder to send every image in it, such as <game project>/references/icons.',
-  folder: 'Absolute path of the folder that the items\' paths are relative to.',
+  folder: 'Absolute path of the folder that the paths are relative to.',
   itemPath: 'File to write, relative to folder, or absolute without it.',
   sheet: 'Absolute path of a new .jpg file for the picture of the set, such as <game project>/.wasdengine/sheets/icons-1.jpg, which Godot leaves '
     + 'out of the game; graphics_review takes it as image.',

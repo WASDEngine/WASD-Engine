@@ -18,6 +18,7 @@ import { z } from 'zod'
 import type { AppToolCall, AppToolMaker } from '@deepseek-ai/dsh-app-mcp'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { scriptFile } from './model-scripts.ts'
 
 /** Folder under `dataRoot` that holds the models waiting for their upload, one folder each. */
 export const MODEL_UPLOADS_FOLDER = 'model-uploads'
@@ -153,12 +154,12 @@ function printableLine(text: string, limit: number): string {
 }
 
 /** The arguments of a `build_models` call as far as {@link ModelMakers} reads them. */
-const BuildCall = z.object({ models: z.array(z.object({ script: z.string() })) })
+const BuildCall = z.object({ models: z.array(z.object({ script: z.string(), glb: z.string().default('') })) })
 
 /** A `build_models` call as {@link ModelMakers} keeps it. */
 interface MakerCall {
-  /** Absolute paths of the call's scripts. */
-  readonly scripts: ReadonlySet<string>
+  /** Absolute paths of the files of the call's scripts, also of those it gave as code. */
+  readonly scripts: Promise<ReadonlySet<string>>
   readonly maker: Promise<AppToolMaker>
   /** The Session whose worker runs the call; undefined for a call that names none. */
   readonly session: string | undefined
@@ -203,8 +204,8 @@ export class ModelMakers {
     const read = BuildCall.safeParse(call.args)
     if (!read.success) return
     const made: MakerCall = {
-      scripts: new Set(read.data.models.map(({ script }) => resolve(script))), maker: call.maker, session: call.session,
-      startedAt: this.now(), endedAt: undefined,
+      scripts: Promise.all(read.data.models.map(scriptFile)).then(files => new Set(files.map(file => resolve(file)))),
+      maker: call.maker, session: call.session, startedAt: this.now(), endedAt: undefined,
     }
     this.calls.push(made)
     if (this.calls.length > MAX_MAKERS) this.calls.shift()
@@ -223,7 +224,8 @@ export class ModelMakers {
    */
   async of(script: string, handOver?: HandedOver): Promise<AppToolMaker | undefined> {
     const key = resolve(script)
-    const naming = this.calls.filter(made => made.scripts.has(key))
+    const known = await Promise.all(this.calls.map(async made => ({ made, scripts: await made.scripts })))
+    const naming = known.flatMap(({ made, scripts }) => scripts.has(key) ? [made] : [])
     if (handOver === undefined) return await naming.at(-1)?.maker
     const { handedAt, session } = handOver
     const builders = naming.filter(made => (session === undefined || made.session === (session ?? undefined))

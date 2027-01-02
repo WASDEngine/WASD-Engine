@@ -122,5 +122,22 @@ describe('ToolCatalog', () => {
     expect(() => catalog.find('LoadLevel')).toThrow('The editor has no tool "LoadLevel". Did you mean EditorToolset.LevelToolset.LoadLevel')
     expect(() => catalog.find('LevelToolset.SaveLevel')).toThrow('2 tools are named LevelToolset.SaveLevel. Did you mean EditorToolset.LevelToolset.SaveLevel, Niagara.LevelToolset.SaveLevel?')
     expect(() => catalog.find('zzz.qqq')).toThrow(expect.objectContaining({ code: 'UNREAL_ARGUMENT', message: 'The editor has no tool "zzz.qqq". Search with unreal_tools.' }))
+    // Most of the words that the name is made of are in the names of these.
+    expect(() => catalog.find('LevelToolset.OpenSaveLevel')).toThrow(
+      'The editor has no tool "LevelToolset.OpenSaveLevel". Did you mean EditorToolset.LevelToolset.SaveLevel, Niagara.LevelToolset.SaveLevel, EditorToolset.LevelToolset.LoadLevel?')
+  })
+
+  it('names the tools of a group that a call takes for a tool', () => {
+    expect(() => catalog.find('AssetToolset')).toThrow('AssetToolset is a group and no tool. Its tools are EditorToolset.AssetToolset.SaveAsset.')
+    const tools = Array.from({ length: 7 }, (_, index): EditorTool => ({ name: `A.B.Tool${index}`, description: '', inputSchema: {} }))
+    expect(() => new ToolCatalog([{ name: 'A.B', description: '', tools }]).find('Other.B')).toThrow(
+      'Other.B is a group and no tool. Its tools are A.B.Tool0, A.B.Tool1, A.B.Tool2, A.B.Tool3, A.B.Tool4, and 2 more, which unreal_tools lists for search B.')
+  })
+
+  it('describes the tools that it finds beside a line for each wrong name', () => {
+    expect(catalog.describe(['zzz.qqq', 'AssetToolset.SaveAsset'])).toBe(
+      'The editor has no tool "zzz.qqq". Search with unreal_tools.\n\nEditorToolset.AssetToolset.SaveAsset\nSaves an asset.')
+    expect(() => catalog.describe(['zzz.qqq', 'yyy.qqq'])).toThrow(
+      'The editor has no tool "zzz.qqq". Search with unreal_tools.\nThe editor has no tool "yyy.qqq". Search with unreal_tools.')
   })
 })

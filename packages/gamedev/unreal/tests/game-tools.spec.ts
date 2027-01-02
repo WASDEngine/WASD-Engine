@@ -318,6 +318,30 @@ describe('unreal_play', () => {
     ].join('\n'))
   })
 
+  it('runs several actions of one step in the order given, and leaves out fields that no step has', async () => {
+    const made = await withProject({ game: { code: { one: { value: 1, output: ['first'] }, two: { value: 2 }, 'stat unit': { output: ['Frame: 8 ms'] } } } })
+    const result = await made.call('unreal_play', { steps: [
+      { console: 'stat unit', python: 'one', wait: 0.5, events: [{ key: 'W' }], shot: 'after the key' },
+      { shot: true, wait: 0.25, code: 'two', events: [], note: 'reads the speed' },
+      { label: 'hidden', shot: '' },
+    ] })
+    expect(text(result)).toBe([
+      'Started the game.',
+      '1. after the key: done, shot 1', '   value 1', '   | Frame: 8 ms', '   | first',
+      '2. Step: done, shot 2', '   value 2',
+      '3. hidden: done',
+      'Left out, since no step has such a field: "note".',
+      '',
+      'No new errors or warnings.',
+    ].join('\n'))
+    // A single action comes before the wait wherever the step gives it.
+    const requests = (await made.records()).flatMap(({ request }) => request === undefined || !['eval', 'input', 'wait', 'screenshot'].includes(String(request.type)) ? [] : [request])
+    expect(requests.map(({ type, seconds, frames }) => type === 'wait' ? { seconds, frames } : type)).toEqual([
+      // The call waits a frame for the game that it started.
+      { frames: 1 }, 'eval', 'eval', { frames: 1 }, { seconds: 0.5 }, 'input', { frames: 2 }, 'screenshot', 'eval', { frames: 1 }, { seconds: 0.25 }, { frames: 2 }, 'screenshot',
+    ])
+  })
+
   it('takes no pictures for a model that sees none, and none without a store for them', async () => {
     for (const options of [{ vision: false }, { attachments: false }]) {
       const made = await withProject({}, options)
@@ -331,12 +355,12 @@ describe('unreal_play', () => {
   it('refuses steps that cannot run before it starts anything', async () => {
     const made = await withProject()
     const refused = async (args: Record<string, unknown>): Promise<string> => await failure(made, 'unreal_play', args)
-    expect(await refused({ steps: [] })).toBe('Error: steps needs 1 to 32 steps.')
-    expect(await refused({ steps: Array.from({ length: 33 }, () => ({})) })).toBe('Error: steps needs 1 to 32 steps.')
+    expect(await refused({ steps: [] })).toBe('Error: steps needs 1 to 128 steps.')
+    expect(await refused({ steps: Array.from({ length: 129 }, () => ({})) })).toBe('Error: steps needs 1 to 128 steps.')
     expect(await refused({ steps: Array.from({ length: 17 }, () => ({ shot: true })) })).toBe('Error: A call takes at most 16 shots.')
-    expect(await refused({ steps: [{}, { python: '1', console: 'x' }] })).toBe('Error: Step 2 has 2 actions; give each step one of events, python, or console.')
-    expect(await refused({ steps: [{ wait: 121 }] })).toBe('Error: Step 1: wait must be from 0 to 120 seconds.')
-    expect(await refused({ steps: [{}], timeout_seconds: 1 })).toBe('Error: timeout_seconds must be from 5 to 600.')
+    expect(await refused({ steps: [{ wait: 601 }] })).toBe('Error: Step 1: wait must be from 0 to 600 seconds.')
+    expect(await refused({ steps: [{}, { wait: 1, key: 'W' }] })).toBe('Error: Step 2: a step has no field "key"; it takes label, events, python, console, wait, shot.')
+    expect(await refused({ steps: [{ code: 5 }] })).toBe('Error: Step 1: python must be a string.')
     for (const [console, name] of [
       ['ShowLog', 'ShowLog'], ['stat fps |showLOG ', 'showLOG'], ['stat fps\nhelp me', 'help'], ['LiveCoding.Compile', 'LiveCoding.Compile'],
       ['DumpShaderStats 1', 'DumpShaderStats'], ['DumpMaterialStats', 'DumpMaterialStats'], ['dumpshaderpipelinestats', 'dumpshaderpipelinestats'],
@@ -349,7 +373,7 @@ describe('unreal_play', () => {
     }
     // A step's events are checked before the first step runs, except where in the picture they are.
     expect(await refused({ steps: [{ python: 'x = 1' }, { events: [{ key: 'W', hold: 0 }] }] })).toBe('Error: Step 2: hold must be more than 0 and at most 60 seconds.')
-    expect(await refused({ steps: [{ events: [{ key: 'W', text: 'x' }] }] })).toContain('Error: Step 1: Each event needs exactly one of')
+    expect(await refused({ steps: [{ events: [{ pressed: true }] }] })).toContain('Error: Step 1: Each event needs one of')
     expect(await made.programs()).not.toContain('UnrealEditor-Cmd')
   })
 })
@@ -359,7 +383,7 @@ describe('unreal_logs', () => {
     const made = await withProject({ game: { logs: [
       { level: 'stdout', message: 'p'.repeat(1001) }, { level: 'warning', message: 'careful' }, { level: 'error', message: 'Accessed None' }, { level: 'script_error', message: 'Blueprint' },
     ] } })
-    expect(await failure(made, 'unreal_logs')).toBe('Error: This Session has run no Unreal game yet. Start one with unreal_run.')
+    expect(text(await made.call('unreal_logs'))).toBe('No Unreal game has run in this Session yet, so there is no log.')
     await made.call('unreal_run')
     expect(text(await made.call('unreal_logs', { since: 0 }))).toBe([
       `printed: ${'p'.repeat(1000)}… (1 more characters)`, 'warning: careful', 'error: Accessed None', 'script_error: Blueprint', '', 'The game is running. Read on with since 4.',
@@ -368,7 +392,9 @@ describe('unreal_logs', () => {
     expect(text(await made.call('unreal_logs', { since: 0, level: 'error', limit: 1 }))).toContain('error: Accessed None\n\n')
     await made.call('unreal_logs', { since: 0 })
     expect(text(await made.call('unreal_logs'))).toBe('No new entries.\n\nThe game is running. Read on with since 4.')
-    expect(await failure(made, 'unreal_logs', { limit: 0 })).toBe('Error: limit must be from 1 to 500.')
+    // A limit beyond the range means its end.
+    expect(text(await made.call('unreal_logs', { since: 0, limit: 0 }))).toContain('Read on with since 1.')
+    expect(text(await made.call('unreal_logs', { since: 0, limit: 9999 }))).toContain('Read on with since 4.')
     await made.call('unreal_stop')
     expect(text(await made.call('unreal_logs'))).toContain('The game has ended.')
   })

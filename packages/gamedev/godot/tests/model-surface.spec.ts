@@ -59,7 +59,7 @@ it('pins godot_play\'s description and the descriptions of its parameters and st
     steps: 'Steps in order.',
     restart: 'true restarts the game first; false keeps it running, unless it is still stuck in the frame in which an earlier call\'s time limit '
       + 'passed. Default: restart only when a project file changed since the game started, or start it when none runs.',
-    timeout_seconds: 'Real seconds for all steps; the steps stop when they pass. Default: 120.',
+    timeout_seconds: 'Real seconds for all steps, at most 600; the steps stop when they pass. Default: 120, or more when their waits need it.',
   })
   const step = properties.steps?.items?.properties ?? {}
   expect(Object.fromEntries(Object.entries(step).map(([name, schema]) => [name, schema.description]))).toEqual({
@@ -73,7 +73,7 @@ it('pins godot_play\'s description and the descriptions of its parameters and st
     click: 'Click a visible button or other control with the mouse: its text, or its node path starting with /.',
     wait: 'Seconds of game time to let pass after the action; real seconds while the game is paused. Engine.time_scale, set in a code step, '
       + 'shortens it. Default: 0, or 2 frames before a shot.',
-    shot: 'Take a screenshot after the wait; a short label for it in the result.',
+    shot: 'Take a screenshot after the wait: a short label for it in the result, or true.',
     region: 'Show only this rectangle of the window in the shot, in window pixels.',
     save: 'Also save the shot at the window\'s size as <project>/.wasdengine/screenshots/<save>.png, replacing that file; letters, digits, - '
       + 'and _. For a tool that takes an image file, such as graphics_review in the same message.',

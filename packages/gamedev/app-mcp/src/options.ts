@@ -34,6 +34,10 @@ export interface AppServerOptions {
   readonly workerCores: number
   /** Bytes of memory that the computer must have available to start a worker; 0 turns the check off. */
   readonly minAvailableMemoryBytes: number
+  /** Milliseconds that a start waits for that memory before it fails. */
+  readonly memoryWaitMs: number
+  /** Milliseconds between two reads of the memory available while a start waits. */
+  readonly memoryRecheckMs: number
   /** Milliseconds without a call after which a Session's worker stops. */
   readonly workerIdleTimeoutMs: number
   /** Milliseconds without a call after which a waiting call of another Session may take a Session's worker. */
@@ -68,6 +72,8 @@ export const AppServerOptionFields = {
   workerMemoryBytes: z.int().min(0),
   workerCores: z.int().min(0),
   minAvailableMemoryBytes: z.int().min(0),
+  memoryWaitMs: z.int().min(0),
+  memoryRecheckMs: z.int().min(1),
   workerIdleTimeoutMs: z.int().min(1),
   workerReclaimIdleMs: z.int().min(1),
 } as const

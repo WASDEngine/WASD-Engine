@@ -14,7 +14,7 @@ import type { HumanSpec, UnrealHumanResult } from '@deepseek-ai/dsh-game-mcp'
 import { z } from 'zod'
 import { untilAborted } from './command.ts'
 import { CREATOR, creatorStatus } from './creator.ts'
-import type { UnrealEditor } from './editor.ts'
+import { ownFunction, type UnrealEditor } from './editor.ts'
 import type { UnrealEngine } from './engine.ts'
 import { argumentError, EditorRefusal, UNREAL_ERROR, UnrealError, UnsavedChangesError } from './errors.ts'
 import { exists, listFolder, parseJson, readUnrealText, removeUnneeded, unrealTextBytes } from './files.ts'
@@ -95,18 +95,18 @@ async function enableCreator(file: string): Promise<void> {
   await writeFileAtomic(path, unrealTextBytes({ text, mark: original.mark }), { mode: (await stat(path)).mode & 0o777 })
 }
 
-/** Give the script its own namespace in the persistent Python session. All tool inputs cross as JSON data. */
+/** Give the script its own namespace in the editor's Python. All tool inputs cross as JSON data. */
 async function script(plugin: string, spec: HumanSpec, glb: string | undefined, epicCloud: boolean): Promise<string> {
   const file = glb === undefined ? 'wasd_human.py' : 'wasd_makehuman.py'
   const source = await readFile(join(plugin, 'Content', 'Python', file), 'utf8')
   const args = [spec, glb ?? epicCloud, UNFINISHED]
   const fn = glb === undefined ? 'create_human' : 'import_human'
-  return `def _wasd_human():
+  return `${ownFunction(`def _wasd_human():
     import json
     scope = {"__name__": "wasd_human"}
     exec(compile(${JSON.stringify(source)}, "${file}", "exec"), scope)
     return scope["${fn}"](*json.loads(${JSON.stringify(JSON.stringify(args))}))
-_wasd_human()`
+`, '_wasd_human')}_wasd_human()`
 }
 
 /**

@@ -641,6 +641,10 @@ export class GodotRun {
   private exitCode: number | null | undefined
   private exitSignal: string | null | undefined
   private message: string | undefined
+  /** Whether the game quit by itself; see {@link GodotRun.quit}. */
+  private quitItself = false
+  /** Real time when the run ended; undefined before. */
+  private endTime: number | undefined
   /** Why the run was stopped, which its view keeps once it ended. */
   private stopMessage: string | undefined
 
@@ -747,6 +751,19 @@ export class GodotRun {
    */
   get spawnedAt(): number | undefined {
     return this.spawnTime
+  }
+
+  /**
+   * Whether the game quit by itself: the run ended because the game's own code or its closed window quit it, and not
+   * because it crashed, its start failed, or the Host stopped it. The view's message then says why, when the game did.
+   */
+  get quit(): boolean {
+    return this.quitItself
+  }
+
+  /** Real seconds that the game's process has run, until the run ended; undefined before the spawn. */
+  get ranSeconds(): number | undefined {
+    return this.spawnTime === undefined ? undefined : ((this.endTime ?? Date.now()) - this.spawnTime) / 1000
   }
 
   /**
@@ -860,6 +877,11 @@ export class GodotRun {
       hide()
       if (this.frameSinks.delete(sink) && this.frameSinks.size === 0 && this.connected) this.setStreaming(false)
     }
+  }
+
+  /** Whether a view, such as a Game tab, shows the run's picture; see {@link GodotRun.show}. */
+  get shown(): boolean {
+    return this.views > 0
   }
 
   /**
@@ -1571,8 +1593,8 @@ export class GodotRun {
     if (options.bounded) {
       const sentAt = Date.now()
       const expire = (): void => {
-        // The end of the run, which follows the exit within `stopGraceMs`, fails the request.
-        if (this.exited) return
+        // The end of the run, which follows the exit or the closed connection within `stopGraceMs`, fails the request.
+        if (this.exited || this.connection !== connection) return
         // A game whose main loop is busy answers once it runs again; `busyTimeoutMs` bounds the wait meanwhile.
         if (this.busy !== undefined) {
           timer = setTimeout(expire, this.spec.requestTimeoutMs)
@@ -1709,7 +1731,7 @@ export class GodotRun {
   /** Act on the game's silence or busy frame once the timer of {@link GodotRun.armSilence} that was due at `due` fired. */
   private judgeSilence(due: number): void {
     // The end of the run fails the requests that still wait.
-    if (this.ending) return
+    if (this.ending || this.connection === undefined) return
     const now = Date.now()
     if (this.cameLate(now, due)) this.lastActivity = now
     if (this.readHolds.size > 0 || this.unresponsiveIn(now) > 0) {
@@ -1810,7 +1832,7 @@ export class GodotRun {
     this.userQueue = []
     clearTimeout(this.paceTimer)
     this.disconnectOffsets = this.outputOffsets()
-    this.rejectPending(new GodotRunStateError(this.quitMessage() ?? 'The game closed its connection to the Host.'))
+    // The requests that wait fail once the process exited, which tells a game that quit from one that crashed.
     this.bump()
     this.disconnectTimer = setTimeout(() => {
       this.lingered = true
@@ -1836,6 +1858,7 @@ export class GodotRun {
       return
     }
     if (stopped || (exit.exitCode === 0 && exit.signal === null)) {
+      this.quitItself = !stopped
       this.finish('exited', exit, stopped ? this.stopMessage : this.quitMessage())
       return
     }
@@ -1889,10 +1912,11 @@ export class GodotRun {
       this.exitSignal = exit.signal
     }
     if (message !== undefined) this.message = message
+    this.endTime = Date.now()
     clearTimeout(this.disconnectTimer)
     clearTimeout(this.paceTimer)
     this.connection = undefined
-    this.rejectPending(new GodotRunStateError('The game is no longer running.'))
+    this.rejectPending(new GodotRunStateError(this.message ?? (this.quitItself ? 'The game quit.' : 'The game was stopped.')))
     for (const socket of this.sockets) socket.destroy()
     this.server?.close()
     this.lifetime.abort(new Error('Godot run ended'))

@@ -421,7 +421,7 @@ posix('the run limits and the Godot tools beside another engine\'s game', () => 
     const c = await composed({}, { logs: [{ level: 'error', message: 'Accessed None', time_ms: 1 }] })
     const run = await c.godot.startGame(c.owner.agent, 'unreal', { project: 'world' }, signal)
     await until(() => run.view().errorCount === 1)
-    expect(text(await callTool(c, 'godot_logs'))).toBe('Error: No game has run in this Session; call godot_run first.')
+    expect(text(await callTool(c, 'godot_logs'))).toBe('No Godot game has run in this Session yet, so there is no log.')
     expect(text(await callTool(c, 'godot_screenshot'))).toBe('Error: No game is running in this Session; call godot_run first.')
     // A check of the Godot project in the Session's folder says nothing of the other game's log.
     await writeFile(join(c.project, 'main.gd'), 'extends Node\n')

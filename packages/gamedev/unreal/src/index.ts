@@ -73,6 +73,8 @@ export interface Config {
   height: number
   /** Most frames per second of a game. */
   maxFps: number
+  /** How many games a game counts as in the run limit of the Godot plugin, which is sized for Godot's smaller games. */
+  runSlots: number
   /** Frames per second that a window gets which cannot show the game's own picture, as every window on Windows. */
   streamFps: number
   /** Largest width of those frames, in pixels. */
@@ -125,6 +127,7 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
   width: z.natural().min(320).max(7680).default(1280),
   height: z.natural().min(180).max(4320).default(720),
   maxFps: z.natural().min(10).max(240).default(60),
+  runSlots: z.natural().min(1).default(2),
   streamFps: z.number().min(1).max(60).default(60),
   streamMaxWidth: z.natural().min(64).max(4096).default(1920),
   startTimeoutMs: z.natural().min(MINUTE).max(MAX_TIMER_DELAY_MS).default(20 * MINUTE),
@@ -291,6 +294,7 @@ export function apply(ctx: Context, config: Config): void {
       size,
       launch,
       stream: { fps: config.streamFps, maxWidth: config.streamMaxWidth },
+      runSlots: config.runSlots,
       startTimeoutMs,
       stopGraceMs,
     }

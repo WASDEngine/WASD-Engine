@@ -47,7 +47,8 @@ const packaged = await findPackagedBpy(BUNDLED_ROOT, host)
 const OPTIONS: Omit<BlenderServerOptions, 'dataRoot'> = {
   backend: 'app', bpyVersion: BPY_VERSION, runtimeVersion: RUNTIME_VERSION, pythonVersion: PYTHON_VERSION, uvPath: '', blenderPath: '',
   startupTimeoutMs: 120_000, firstStartupTimeoutMs: 180_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 300_000, graceMs: 3000,
-  maxLogBytes: 64 * 1024, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
+  maxLogBytes: 64 * 1024, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, memoryWaitMs: 0,
+  memoryRecheckMs: 1000, workerIdleTimeoutMs: 600_000,
   workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 120_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
   modelUploads: false,
@@ -418,7 +419,8 @@ del compare_sheet
         : async (signal: AbortSignal) => await JsonLineWorker.start(workerSpec, signal)
       const pool = new WorkerPool({
         app: 'Blender', root: join(dataRoot, 'workers'), start, takeNotes: () => workers.takeNotes(), maxWorkers: options.maxWorkers,
-        minAvailableMemoryBytes: options.minAvailableMemoryBytes, idleTimeoutMs: options.workerIdleTimeoutMs,
+        minAvailableMemoryBytes: options.minAvailableMemoryBytes, memoryWaitMs: options.memoryWaitMs,
+        memoryRecheckMs: options.memoryRecheckMs, idleTimeoutMs: options.workerIdleTimeoutMs,
         reclaimIdleMs: options.workerReclaimIdleMs, requestTimeoutMs: options.requestTimeoutMs, maxTimeoutMs: options.toolCallTimeoutMs,
         closeGraceMs: options.graceMs,
       })

@@ -17,7 +17,7 @@ import { Buffer } from 'node:buffer'
 import { randomBytes } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -26,7 +26,7 @@ import { delay } from './abort.ts'
 import { captureStem, holdNewPath, holdPath, markCaptureFolder, type CaptureProject, type PathHold } from './captures.ts'
 import { GODOT_ERROR } from './errors.ts'
 import type { SequenceEvent } from './input.ts'
-import { resolveResFile } from './project.ts'
+import { refuseNetworkPath, resolveResFile } from './project.ts'
 import type { HarnessRecordFrame } from './protocol.ts'
 import { GodotCodeError, type GodotRun, type RecordingSink, type RecordStopReply } from './run.ts'
 import type { GodotVideo, GodotVideoCode, GodotVideoRequest } from './tools.ts'
@@ -285,30 +285,23 @@ function refusal(status: 400 | 404 | 409 | 413 | 500, text: string): Response {
 }
 
 /**
- * The path a video is saved to: the call's path, relative to the working directory or a `res://` path in the project,
- * inside the working directory or the project folder; or a new file in the project's `recordings` folder.
+ * The path a video is saved to: the call's path, which is absolute, relative to the working directory, or a `res://` path
+ * in the project; or a new file in the project's `recordings` folder.
  * @param requested - the call's path, or undefined.
  * @param workingDirectory - absolute Session working directory.
  * @param project - absolute project folder and its name.
  * @param now - the time that names a new file, in the computer's time zone.
  * @returns the absolute path.
- * @throws {GodotVideoError} for a path that does not end with `.mp4` or lies outside both folders.
+ * @throws {GodotVideoError} for a path that does not end with `.mp4`.
+ * @throws {GodotError} `GODOT_ARGUMENT` for a path on another computer.
  * @throws {GodotProjectError} for a `res://` path that leads out of the project.
  */
 export function videoPath(requested: string | undefined, workingDirectory: string, project: CaptureProject, now: Date): string {
   if (requested === undefined) return join(project.dir, RECORDINGS_FOLDER, `${captureStem(project, now)}.mp4`)
-  const path = requested.startsWith('res://')
-    ? resolveResFile(project.dir, requested)
-    : isAbsolute(requested) ? resolve(requested) : resolve(workingDirectory, requested)
-  if (!path.toLowerCase().endsWith('.mp4')) throw new GodotVideoError(`path must name an .mp4 file, got ${JSON.stringify(requested)}.`)
-  const inside = (folder: string): boolean => {
-    const rest = relative(folder, path)
-    return rest !== '' && rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest)
-  }
-  if (!inside(workingDirectory) && !inside(project.dir)) {
-    throw new GodotVideoError(`path must lie inside the working directory or the project folder, got ${JSON.stringify(requested)}.`)
-  }
-  return path
+  if (!requested.toLowerCase().endsWith('.mp4')) throw new GodotVideoError(`path must name an .mp4 file, got ${JSON.stringify(requested)}.`)
+  if (requested.startsWith('res://')) return resolveResFile(project.dir, requested)
+  refuseNetworkPath(workingDirectory, requested, 'path')
+  return resolve(workingDirectory, requested)
 }
 
 /** The recordings in progress, their frame streams, and their uploads. */

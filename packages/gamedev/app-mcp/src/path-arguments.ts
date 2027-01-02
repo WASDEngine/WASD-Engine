@@ -53,7 +53,7 @@ function absolutePath(path: string, folder: string | undefined): string | undefi
  * @param folder - absolute folder that relative paths start from; undefined when unknown.
  * @returns the arguments, the paths that became absolute, and the places of those that start from no known folder. Text
  *   that cannot be a path, because it is empty or has several lines, stays as it is and is in neither: the tool's
- *   schema refuses it.
+ *   schema refuses it, or takes it as what it is, such as a script's code.
  */
 export function absolutePaths<T extends object>(
   args: T, names: ReadonlySet<string>, folder: string | undefined,

@@ -62,7 +62,8 @@ function options(overrides: Partial<BlenderServerOptions> = {}): BlenderServerOp
   return {
     dataRoot, backend: 'auto', bpyVersion: '5.2.3', runtimeVersion: '5.2.3-wasd.1', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000,
     requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0,
-    workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 2,
+    workerCores: 0, minAvailableMemoryBytes: 0, memoryWaitMs: 0, memoryRecheckMs: 20, workerIdleTimeoutMs: 600_000,
+    workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 2,
     scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 1024 * 1024, executePreviewEdge: 512,
     executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
     modelUploads: false, ...overrides,
@@ -281,6 +282,36 @@ describe('BlenderScripts', () => {
     expect(report.runs[0]!.reason)
       .toMatch(/^The computer has 512\.0 MiB of memory available, less than the 1\.0 GiB that starting a Blender script run needs/u)
     expect(report.output).toBeUndefined()
+  })
+
+  it('waits for the memory that a run needs, and then starts it', async () => {
+    const script = await plan('later.json', {})
+    let available = GiB / 2
+    const runner = scripts({ minAvailableMemoryBytes: GiB, memoryWaitMs: 20_000 }, { ...machine(), availableMemoryBytes: () => available })
+    const running = runner.run(call(script), signal())
+    await new Promise(resolve => setTimeout(resolve, 200))
+    available = GiB
+    expect((await running).runs[0]!.status).toBe('finished')
+  })
+
+  it('gives up waiting for memory once for all runs of a call, within its deadline, and when the server shuts down', async () => {
+    const script = await plan('short.json', {})
+    const runs = Array.from({ length: 6 }, () => ({ args: [] }))
+    const began = Date.now()
+    const short = scripts({ minAvailableMemoryBytes: GiB, memoryWaitMs: 300 }, machine(GiB / 2))
+    const report = await short.run(call(script, { runs }), signal())
+    // Two places, each with three runs that waited in turn, would take 900 ms.
+    expect(Date.now() - began).toBeLessThan(800)
+    expect(report.runs.map(run => run.status)).toEqual(runs.map(() => 'not-started'))
+    expect(report.runs[0]!.reason).toContain('so it did not start. WASD Engine waited 1 second for memory before it gave up. Stop games')
+    expect(report.runs[5]!.reason).toContain('so it did not start. Stop games')
+    const patient = scripts({ minAvailableMemoryBytes: GiB, memoryWaitMs: 60_000 }, machine(GiB / 2))
+    const late = await patient.run(call(script, { callTimeoutMs: 300 }), signal())
+    expect(late.runs[0]!.reason).toBe('The call\'s 0 seconds ran out before the run could start.')
+    const closed = patient.run(call(script), signal())
+    await new Promise(resolve => setTimeout(resolve, 200))
+    patient.close()
+    expect((await closed).runs[0]!.reason).toBe('The Blender server shut down before the run could start.')
   })
 
   it('sizes its places by the computer\'s memory and processors', () => {

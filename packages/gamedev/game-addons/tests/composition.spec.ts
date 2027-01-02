@@ -384,6 +384,9 @@ describe('game add-ons plugin', () => {
     const absent = await call(context, agent, TOOL_NAME, install)
     expect(absent.isError && absent.error.info).toMatchObject({ name: 'NoGameProjectError', code: 'GAME_ADDON_PROJECT_NOT_FOUND' })
     expect(text(absent)).toContain('No project.godot or .uproject file')
+    // A game without a project has no add-ons, which a list says instead of failing.
+    const listed = await call(context, agent, TOOL_NAME, { action: 'list' })
+    expect([listed.isError, text(listed)]).toEqual([false, `No project.godot or .uproject file in ${project} or the 3 folder levels below it. Pass the project folder. A game without a project has no add-ons yet; action search finds some.`])
     await writeFile(join(project, 'A.uproject'), '{}')
     await writeFile(join(project, 'B.uproject'), '{}')
     const ambiguous = await call(context, agent, TOOL_NAME, { ...install, project })

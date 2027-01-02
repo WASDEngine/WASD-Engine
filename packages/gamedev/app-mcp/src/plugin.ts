@@ -59,11 +59,11 @@ export interface AppMcpPlugin<C> {
  * `toolCallTimeoutMs`, so a request that runs out of time fails before the MCP client gives up on
  * its tool call. The server options are `dataRoot`, `requestTimeoutMs`,
  * `toolCallTimeoutMs`, `graceMs`, `maxLogBytes`, the worker limits (`maxWorkers`, `workerMemoryBytes`, `workerCores`,
- * `minAvailableMemoryBytes`, `workerIdleTimeoutMs`, `workerReclaimIdleMs`), and the `options` fields, each under its
- * Config name; the MCP client gets `toolCallTimeoutMs` and `startupTimeoutMs` as its budgets. With `gameMcp`, the
- * server's tools are also offered to agents connected through WASD Engine's MCP server. With `ready`, each call, by a
- * Session or a connected agent, waits for it first, and with `makers`, each call that goes on is reported with the AI
- * model and the agent it comes from.
+ * `minAvailableMemoryBytes`, `memoryWaitMs`, `memoryRecheckMs`, `workerIdleTimeoutMs`, `workerReclaimIdleMs`), and the
+ * `options` fields, each under its Config name; the MCP client gets `toolCallTimeoutMs` and `startupTimeoutMs` as its
+ * budgets. With `gameMcp`, the server's tools are also offered to agents connected through WASD Engine's MCP server.
+ * With `ready`, each call, by a Session or a connected agent, waits for it first, and with `makers`, each call that goes
+ * on is reported with the AI model and the agent it comes from.
  * @param ctx - plugin context that injects `mcpManager`.
  * @param config - the plugin's validated Config.
  * @param plugin - application name, server name, plugin module, and the path and option fields.
@@ -93,6 +93,8 @@ export function registerAppMcpPlugin<C extends AppMcpPluginConfig & { readonly [
     workerMemoryBytes: config.workerMemoryBytes,
     workerCores: config.workerCores,
     minAvailableMemoryBytes: config.minAvailableMemoryBytes,
+    memoryWaitMs: config.memoryWaitMs,
+    memoryRecheckMs: config.memoryRecheckMs,
     workerIdleTimeoutMs: config.workerIdleTimeoutMs,
     workerReclaimIdleMs: config.workerReclaimIdleMs,
   }

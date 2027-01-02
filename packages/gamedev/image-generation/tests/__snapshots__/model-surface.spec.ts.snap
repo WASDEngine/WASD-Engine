@@ -6,27 +6,11 @@ exports[`pins image_generate's description and parameters for a Session and for 
   "inputSchema": {
     "properties": {
       "aspect_ratio": {
-        "description": "Shape, width to height. Default: the shape closest to width and height when you pass them, else the shape of the first image, or 1:1 without images.",
-        "enum": [
-          "1:1",
-          "2:3",
-          "3:2",
-          "3:4",
-          "4:3",
-          "4:5",
-          "5:4",
-          "9:16",
-          "16:9",
-          "21:9",
-          "1:4",
-          "4:1",
-          "1:8",
-          "8:1",
-        ],
+        "description": "Shape, width to height: 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:4, 4:1, 1:8, 8:1; any other is made at the closest of these. Default: the shape closest to width and height when you pass them, else the shape of the first image, or 1:1 without images.",
         "type": "string",
       },
       "folder": {
-        "description": "Absolute path of the folder that the items' paths are relative to.",
+        "description": "Absolute path of the folder that the paths are relative to.",
         "type": "string",
       },
       "height": {
@@ -46,22 +30,6 @@ exports[`pins image_generate's description and parameters for a Session and for 
           "additionalProperties": false,
           "properties": {
             "aspect_ratio": {
-              "enum": [
-                "1:1",
-                "2:3",
-                "3:2",
-                "3:4",
-                "4:3",
-                "4:5",
-                "5:4",
-                "9:16",
-                "16:9",
-                "21:9",
-                "1:4",
-                "4:1",
-                "1:8",
-                "8:1",
-              ],
               "type": "string",
             },
             "height": {
@@ -177,27 +145,11 @@ exports[`pins image_generate's description and parameters for a Session and for 
   "parameters": {
     "properties": {
       "aspect_ratio": {
-        "description": "Shape, width to height. Default: the shape closest to width and height when you pass them, else the shape of the first image, or 1:1 without images.",
-        "enum": [
-          "1:1",
-          "2:3",
-          "3:2",
-          "3:4",
-          "4:3",
-          "4:5",
-          "5:4",
-          "9:16",
-          "16:9",
-          "21:9",
-          "1:4",
-          "4:1",
-          "1:8",
-          "8:1",
-        ],
+        "description": "Shape, width to height: 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:4, 4:1, 1:8, 8:1; any other is made at the closest of these. Default: the shape closest to width and height when you pass them, else the shape of the first image, or 1:1 without images.",
         "type": "string",
       },
       "folder": {
-        "description": "Folder that the items' paths start from, relative to the working directory, such as assets/icons.",
+        "description": "Folder that the paths start from, relative to the working directory, such as assets/icons.",
         "type": "string",
       },
       "height": {
@@ -217,22 +169,6 @@ exports[`pins image_generate's description and parameters for a Session and for 
           "additionalProperties": false,
           "properties": {
             "aspect_ratio": {
-              "enum": [
-                "1:1",
-                "2:3",
-                "3:2",
-                "3:4",
-                "4:3",
-                "4:5",
-                "5:4",
-                "9:16",
-                "16:9",
-                "21:9",
-                "1:4",
-                "4:1",
-                "1:8",
-                "8:1",
-              ],
               "type": "string",
             },
             "height": {

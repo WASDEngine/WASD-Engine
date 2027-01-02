@@ -55,6 +55,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `humanTimeoutMs` | `2700000` | 本地导入角色或组装预设的时限。它与 `startTimeoutMs`、`callTimeoutMs` 中最长的一个，也是 Unreal 自行结束停滞的编辑器之前等待的时间，否则该时间为 15 分钟 |
 | `editorIdleMs` | `600000` | 没有使用的无窗口编辑器保留多久 |
 | `maxEditors` | `2` | 同时运行的无窗口编辑器的最大数量；每个占用数 GB 内存 |
+| `runSlots` | `2` | 一个 Unreal 游戏按几个游戏计入[运行上限](../godot/README.zh.md#game-runs)，该上限按 Godot 较小的游戏设定 |
 | `buildTimeoutMs` | `3600000` | 解压 WASD Engine 构建版本的一个归档的期限，以及读取其可用空间的期限 |
 | `packageTimeoutMs` | `7200000` | 打包游戏的期限 |
 | `checkIntervalMs` | `5000` | 构建版本的清单读取失败后到下一次读取的时间，以及窗口显示引擎期间两次查找缺失的构建版本之间的时间 |
@@ -112,15 +113,19 @@ WASD Engine 只运行自己的 [Unreal Engine 5.9.0 构建版本](../../../wasde
 |---|---|
 | `unreal_project` | 像编辑器的项目浏览器那样，用 Epic 的模板 `first_person`、`third_person`、`top_down`、`vehicle` 或 `blank` 创建项目，可带模板的一个变体（例如 `Combat`）。游戏打开变体的地图。它拒绝已经包含项目的文件夹，也拒绝其中已有新项目所用名称（例如 `Content`，不论大小写）的文件夹；无法完成的项目不会在那里留下自己的文件 |
 | `unreal_run` | 在“游戏”标签页中启动或重新启动游戏；可以指定其他地图、大小、声音或命令行选项，并按要求返回一张图片 |
-| `unreal_play` | 在一次调用中测试游戏：启动游戏，项目文件改变时重新启动，然后运行最多 32 个步骤，每步是输入事件、Python 或一条控制台命令，并可带等待和截图；返回各步骤的值、新的错误与警告，以及一张把每次截图排成编号图块的图片 |
-| `unreal_logs` | 读取蓝图输出的内容、错误和警告 |
+| `unreal_play` | 在一次调用中测试游戏：启动游戏，项目文件改变时重新启动，然后运行最多 128 个[步骤](#play-steps)，每步是输入事件、Python 和控制台命令，并可带等待和截图；返回各步骤的值、新的错误与警告，以及一张把每次截图排成编号图块的图片 |
+| `unreal_logs` | 读取蓝图输出的内容、错误和警告，或说明 Session 还没有运行过 Unreal 游戏 |
 | `unreal_stop` | 停止游戏，并按要求停止项目的无窗口编辑器 |
 | `unreal_tools` | 列出、搜索和描述编辑器自己的工具；Unreal Engine 5.9.0 有 119 组共 2,354 个 |
 | `unreal_edit` | 按顺序运行最多 40 次这些工具的调用，在第一次失败时停止，保存改变的内容，并最多显示它们返回的 4 张图片 |
-| `unreal_python` | 在编辑器中用 `unreal` 模块运行 Python 并保存改变的内容，或在正在运行的游戏中运行 |
+| `unreal_python` | 在编辑器中用 `unreal` 模块运行 Python 并保存改变的内容，或在游戏中运行，游戏没有运行时会启动它 |
 | `unreal_package` | 为这台电脑自己的系统打包游戏，在 Mac 上成为一个应用，在 Windows 上成为一个带有 `.exe` 的文件夹，供玩家使用，或带有控制台和日志 |
 
 调用用 `.uproject` 文件所在的文件夹或其上级文件夹指定项目，路径相对于 Session 的工作目录；不带 `project` 时使用最近的一个，最多向下查找三层文件夹。另一台计算机上的路径（例如 `\\host\share`）作为 `project` 或 `unreal_package` 的 `folder` 都会失败，因为在 Windows 上打开它会以用户的名义登录那台计算机。
+
+<a id="play-steps"></a>
+
+`unreal_play` 的一个步骤先执行动作，再等待，然后截图。给出 `events`、`python`（也可以写作 `code`）和 `console` 中几种的步骤按给出的顺序执行它们，并在给出 `wait` 的位置等待。一个事件可以同时做几件事，例如在移动鼠标时按住一个键，然后 `wait`；它可以用 Unreal 的键名指称鼠标左键、右键、中键或滚轮，也可以像 Godot 的事件那样写明种类。`shot` 为文字时也作该步骤的标签。调用会忽略步骤没有的字段，并在结果中写出它的名称；但在没有动作或截图的步骤中会拒绝它，因为该字段可能正是要表达这些内容。各步骤共享 120 秒实际时间；如果它们的等待与事件之间的等待合计再加 60 秒更长，则取后者，除非调用给出 `timeout_seconds`。`unreal_logs` 或 `unreal_tools` 的 `limit` 以及 `timeout_seconds` 超出范围时，取范围内最接近的值；`unreal_edit` 的一次调用可以用 `arguments`、`params`、`parameters` 或 `input` 代替 `args` 给出其工具的参数。
 
 <a id="which-projects-run"></a>
 
@@ -320,7 +325,7 @@ To share the game, use wasd_release_game, which gives it a link, or wasd_export_
 
 #### Token 影响
 
-这些声明约 12,400 个字符的 JSON，面向连接的 agent 时约 15,000 个；provider 的那一行和第一步中提到 `unreal_project` 的部分为 MCP 服务器的指令增加约 100 个字符，它的指南约 3,400 个字符，出现在 `plugin` 为 `unreal` 的 `search_game_tools` 结果中。
+这些声明约 12,600 个字符的 JSON，面向连接的 agent 时约 15,100 个；provider 的那一行和第一步中提到 `unreal_project` 的部分为 MCP 服务器的指令增加约 100 个字符，它的指南约 3,400 个字符，出现在 `plugin` 为 `unreal` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

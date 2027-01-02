@@ -103,7 +103,7 @@ export const Config: z<ConfigInput, Config> = z.object({
 const SESSION_TEXTS: ParameterTexts = {
   path: 'For a single image: path of the file to write, relative to the working directory, such as art/items/potion.png.',
   images: 'Paths of existing images, or of a folder to send every image in it, relative to the working directory, such as references/icons.',
-  folder: 'Folder that the items\' paths start from, relative to the working directory, such as assets/icons.',
+  folder: 'Folder that the paths start from, relative to the working directory, such as assets/icons.',
   itemPath: 'File to write, relative to folder, or to the working directory without it.',
   sheet: 'Path of a new .jpg file for the picture of the set, relative to the working directory, such as .wasdengine/sheets/icons-1.jpg, '
     + 'which Godot leaves out of the game; graphics_review takes it as image.',

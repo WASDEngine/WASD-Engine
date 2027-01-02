@@ -7,20 +7,20 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { argumentError } from './errors.ts'
 import { parseToolInputEvents } from './input.ts'
 import { fixedFps } from './launch.ts'
-import { isListedEntry, printedFields, printedLines } from './log-report.ts'
+import { isListedEntry, lastPrintedLines, printedFields, printedLines } from './log-report.ts'
 import { formatVector } from './run-text.ts'
-import { MAX_INPUT_EVENTS, type ListedEntries, type ViewParams } from './run.ts'
+import { MAX_INPUT_EVENTS, type ListedEntries, type ViewParams, type WaitReply } from './run.ts'
 import {
   captureScreenshot, captureUnseen, checkSaveArgs, holdSaveFile, savingTo, SCREENSHOT_WIDTH, screenshotAfter,
 } from './screenshot-capture.ts'
 import {
-  BOOLEAN, boundedInteger, DIGEST_SCHEMA, EVENT_SCHEMA, IMAGE_LEFT_OUT, IMAGE_OBJECT, imageFileProperties, INTEGER, invoke, NUMBER,
-  PRINTED_SCHEMA, REGION_MIN_WIDTH, requireRunning, SCREENSHOT_PROPERTIES, SCREENSHOT_SCHEMA, SHEET_LEFT_OUT, STRING, VIEW_SIZE,
-  windowEvents, windowRegion,
+  BOOLEAN, boundedInteger, DIGEST_SCHEMA, ENDED_SCHEMA, EVENT_SCHEMA, gameEnd, IMAGE_LEFT_OUT, IMAGE_OBJECT, imageFileProperties, INTEGER,
+  invoke, NUMBER, PRINTED_SCHEMA, REGION_MIN_WIDTH, SCREENSHOT_PROPERTIES, SCREENSHOT_SCHEMA, SHEET_LEFT_OUT, STRING,
+  VIEW_SIZE, windowEvents, windowRegion,
 } from './tool-parts.ts'
 import {
-  clip, describeCodeError, describeInput, describeOutcome, describeScreenshot, describeStep, formatDigest, imageBlocks, MESSAGE_CHARS,
-  numberText, point, screenshotBlocks, sizeText, textResult,
+  clip, describeCodeError, describeEnd, describeInput, describeOutcome, describeScreenshot, describeStep, formatDigest, formatLastPrinted,
+  imageBlocks, MESSAGE_CHARS, numberText, point, PRINTED_CHARS, PRINTED_LINES, screenshotBlocks, sizeText, textResult,
 } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
 import { MAX_VIDEO_SECONDS } from './video.ts'
@@ -101,8 +101,8 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
       async execute(args, exec) {
         const maxWidth = boundedInteger(args.max_width, 'max_width', SCREENSHOT_WIDTH, 64, 4096)
         checkSaveArgs(args, '.png')
-        return invoke(host, exec, async (agent, session) => {
-          const run = requireRunning(session)
+        return invoke(host, exec, async (agent, session, game) => {
+          const run = await game()
           const region = args.region === undefined ? undefined : windowRegion(args.region, args.coordinate_space ?? 'screenshot', session, run, maxWidth)
           // The file is held before the capture, so a refused path wastes no capture.
           const file = await holdSaveFile(host, agent, run, args, '.png', exec.signal)
@@ -152,8 +152,8 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
       },
       async execute(args, exec) {
         const events = parseToolInputEvents(args.events, MAX_INPUT_EVENTS)
-        return invoke(host, exec, async (agent, session) => {
-          const run = requireRunning(session)
+        return invoke(host, exec, async (agent, session, game) => {
+          const run = await game()
           const delivered = windowEvents(session, run, events, args.coordinate_space)
           const target = args.screenshot === true ? await surface.screenshots(exec, agent) : undefined
           const reply = await run.input(delivered, exec.signal)
@@ -186,12 +186,22 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
             frame: INTEGER,
             paused: BOOLEAN,
             timedOut: BOOLEAN,
+            ended: ENDED_SCHEMA,
+            ...PRINTED_SCHEMA,
             screenshot: SCREENSHOT_SCHEMA,
             screenshotError: { type: 'string' },
             ...DIGEST_SCHEMA,
           },
         },
         render: (_args, value) => {
+          if (value.ended !== undefined) {
+            return textResult(
+              `The game ended after ${value.seconds.toFixed(2)} s of the wait. ${describeEnd(value.ended)}`,
+              value.ended.quit ? formatLastPrinted(value) : '',
+              describeOutcome(value, 'the wait'),
+              formatDigest(value),
+            )
+          }
           const state = `the game is at frame ${value.frame}${value.paused ? ' and paused' : ''}`
           const summary = value.timedOut
             ? `The wait ended at its real-time limit after ${value.seconds.toFixed(2)} s of game time (${value.frames} frames); ${state}. Game time passes only while the game runs unpaused.`
@@ -206,13 +216,34 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
         if ((args.seconds === undefined) === (args.frames === undefined)) throw argumentError('Give either seconds or frames.')
         if (args.seconds !== undefined && !(args.seconds > 0)) throw argumentError('seconds must be positive.')
         const frames = args.frames === undefined ? undefined : boundedInteger(args.frames, 'frames', 1, 1, 100_000)
-        return invoke(host, exec, async (agent, session) => {
-          const run = requireRunning(session)
+        return invoke(host, exec, async (agent, session, game) => {
+          const run = await game()
           if (frames === undefined && run.view().phase === 'paused') {
             throw argumentError('The game is paused, so game time does not advance; resume it with godot_control, or wait frames instead.')
           }
           const target = args.screenshot === true ? await surface.screenshots(exec, agent) : undefined
-          const reply = await run.wait(frames === undefined ? { seconds: args.seconds as number } : { frames }, exec.signal)
+          const before = { seq: run.logs.lastSeq, frame: run.view().frame ?? 0, at: Date.now() }
+          let reply: WaitReply
+          try {
+            reply = await run.wait(frames === undefined ? { seconds: args.seconds as number } : { frames }, exec.signal)
+          } catch (error) {
+            exec.signal.throwIfAborted()
+            // A test scene quits the game once it is done, which is what the call waited for.
+            const ended = await gameEnd(run, session)
+            if (ended === undefined) throw error
+            // The frames are those that the game reported, and the seconds those of real time.
+            const frame = run.view().frame ?? before.frame
+            return {
+              frames: Math.max(0, frame - before.frame),
+              seconds: (Date.now() - before.at) / 1000,
+              frame,
+              paused: false,
+              timedOut: false,
+              ended,
+              ...printedFields(lastPrintedLines(run.logs.filter(entry => entry.seq > before.seq), PRINTED_LINES, PRINTED_CHARS)),
+              ...target === undefined ? {} : { screenshotError: 'the game had ended' },
+            }
+          }
           return {
             frames: reply.frames,
             seconds: reply.seconds,
@@ -305,8 +336,8 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
           throw argumentError('animation, time, and lighting apply to an asset; name the asset.')
         }
         checkSaveArgs(args, '.png')
-        return invoke(host, exec, async (agent, session) => {
-          const run = requireRunning(session)
+        return invoke(host, exec, async (agent, _session, game) => {
+          const run = await game()
           // The file is held before the view is drawn, so a refused path wastes no drawing.
           const file = await holdSaveFile(host, agent, run, args, '.png', exec.signal)
           return await savingTo(file, async () => {
@@ -358,7 +389,7 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
         seconds: { type: 'number', required: true, description: `Seconds to record, from 0.5 to ${MAX_VIDEO_SECONDS}: real seconds, or seconds of video in a run with --fixed-fps.` },
         fps: { type: 'integer', description: 'Frames per second, 1 to 60. Default: 30, or the run\'s --fixed-fps rate.' },
         max_width: { type: 'integer', description: 'Largest frame width in pixels, 64 to 3840. Default: 1920.' },
-        path: { type: 'string', description: '.mp4 file to save, inside the working directory or the project. Default: a new file in the project\'s recordings folder.' },
+        path: { type: 'string', description: `.mp4 file to save, ${wording.savePath}. Default: a new file in the project's recordings folder.` },
         replace: { type: 'boolean', description: 'Replace an existing file at path.' },
         events: { type: 'array', items: { type: 'object', additionalProperties: true }, description: `Input events to send from the recording's start, as godot_input's events, at most ${MAX_INPUT_EVENTS}.` },
         coordinate_space: { type: 'string', enum: ['screenshot', 'window'], description: 'Unit of the events\' mouse coordinates. Default: screenshot.' },
@@ -422,8 +453,8 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
         if (args.code !== undefined && args.code.trim() === '') throw argumentError('code must not be empty.')
         // The errors that the code stopped at are in the result's own words, so the closing report leaves them out.
         let listed: ListedEntries | undefined
-        return invoke(host, exec, async (agent, session) => {
-          const run = requireRunning(session)
+        return invoke(host, exec, async (agent, session, game) => {
+          const run = await game()
           const before = run.logs.lastSeq
           const delivered = windowEvents(session, run, events, args.coordinate_space)
           // The video needs no images, so a Session that receives none records it and goes without the sheet.
@@ -501,8 +532,8 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
       },
       async execute(args, exec) {
         const frames = boundedInteger(args.frames, 'frames', 1, 1, 100_000)
-        return invoke(host, exec, async (_agent, session) => {
-          const run = requireRunning(session)
+        return invoke(host, exec, async (_agent, _session, game) => {
+          const run = await game()
           if (args.action === 'step') {
             const reply = await run.step(frames, exec.signal)
             return { paused: reply.paused, frame: reply.frame, frames: reply.frames, endedEarly: reply.cancelled, timedOut: reply.timedOut }

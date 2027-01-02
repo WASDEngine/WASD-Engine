@@ -30,7 +30,7 @@ import type {
   AssetDetails, AssetDrawOptions, AssetRenderedImage, AssetRenderRequest, AssetRenderResult, AssetReveal, AssetViewDirection,
 } from './types.ts'
 import {
-  ATTACHED_IMAGE_SCHEMA, checkedInteger as integerWithin, folderRows, pathFolder, pathName, pathWithin, statOf, windowPath,
+  ATTACHED_IMAGE_SCHEMA, checkedInteger as integerWithin, clamp, folderRows, pathFolder, pathName, pathWithin, statOf, windowPath,
   type SheetColor, type SheetGrid,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 
@@ -687,7 +687,7 @@ export function assetToolDefinitions(host: AssetToolHost, surface: AssetToolSurf
     },
     // Not concurrency-safe: it writes a new file, which a later call in the same turn, such as a review, reads.
     async execute(args, exec) {
-      const small = args.small === undefined ? undefined : checkedInteger(args.small, MIN_SMALL, 'small', MIN_SMALL, MAX_SMALL)
+      const small = args.small === undefined ? undefined : clamp(args.small, MIN_SMALL, MAX_SMALL)
       const background = args.color === undefined ? 'checkerboard' as const : sheetColor(args.color)
       if (args.paths.length === 0) fail('paths names no images: pass image files or folders, relative to the project folder.', ASSET_ERROR.argument)
       if (args.paths.length > host.maxSheetImages) {

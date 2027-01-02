@@ -225,6 +225,13 @@ describe('asset_sheet', () => {
     expect(await pixel(sheet, grid.gap + 24, (copies?.top ?? 0) + 24)).toEqual([32, 48, 64])
   })
 
+  it.each([[8, 16], [512, 128]])('draws the copies of %i pixels, beyond its range, at %i', async (small, drawn) => {
+    const c = await composed()
+    await image(c, 'icons/one.png', 256, 256, 0)
+    const result = await callTool(c, 'asset_sheet', { paths: ['icons'], small })
+    expect(text(result)).toContain(`each again at ${String(drawn)} px below`)
+  })
+
   it('draws each small copy from a picture at least its size when the cells are smaller than the copies', async () => {
     const c = await composed()
     // Every pixel of the icons differs from its neighbors, so a copy enlarged from a smaller picture shows blocks of one color.
@@ -419,7 +426,6 @@ describe('asset_sheet', () => {
       [{ paths: ['art/ui', 'models'] }, 'art/ui, models hold no .png, .jpg, .jpeg, .webp, or .gif images.', ASSET_ERROR.argument],
       [{ paths: ['art/hero.png'] }, `No image could be drawn:\n1 art/hero.png ${UNREADABLE_IMAGE}`, ASSET_ERROR.format],
       [{ paths: ['sprites/one.png'], color: 'red' }, 'color must be #rrggbb, such as #1d2330, not red.', ASSET_ERROR.argument],
-      [{ paths: ['sprites/one.png'], small: 8 }, 'small must be an integer from 16 to 128.', ASSET_ERROR.argument],
       [{ paths: ['sprites/one.png'], sheet: 'review/new.gif' }, 'sheet must name a new .jpg file, such as review/icons.jpg, not review/new.gif.', ASSET_ERROR.argument],
       [{ paths: ['sprites/one.png'], sheet: '../outside.jpg' }, 'is not a file inside the project folder', ASSET_ERROR.outside],
       [{ paths: ['sprites/one.png'], sheet: 'sprites/one.png/sheet.jpg' }, 'sprites/one.png/sheet.jpg cannot be written: a file has the name of one of its folders.', ASSET_ERROR.argument],

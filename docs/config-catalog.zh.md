@@ -3173,7 +3173,10 @@ export interface Config {
   processOutputBytes: number
   /** Log entries kept per run. */
   maxLogEntries: number
-  /** Most games that may run at once across Sessions on any computer, each counted until its process ended. */
+  /**
+   * Most games that may run at once across Sessions on any computer, each counted until its process ended; a game of
+   * another engine may count as several, as its plugin says.
+   */
   maxRuns: number
   /**
    * Bytes of the computer's physical memory for each game: at most the computer's memory divided by this, rounded to
@@ -3187,12 +3190,13 @@ export interface Config {
   runCores: number
   /**
    * Milliseconds that a game an agent started must go unused, shown in no Game tab and serving no request, before a
-   * start that finds every run slot taken stops it; 0 makes such a start wait or fail instead.
+   * start that finds the run limit reached, or work that finds too little memory available, stops it; 0 makes them wait
+   * or fail instead.
    */
   idleRunStopMs: number
   /**
-   * Milliseconds that a game start of an agent waits for a run slot while the games of other Sessions use every slot,
-   * before it fails; 0 makes it fail at once, as a Game tab start always does.
+   * Milliseconds that a game start of an agent waits for its turn to run while the games of other Sessions reach the run
+   * limit, before it fails; 0 makes it fail at once, as a Game tab start always does.
    */
   runSlotWaitMs: number
   /** Most script checks and exports that run at once; later ones wait for one to end. */
@@ -7486,6 +7490,8 @@ export interface Config {
   height: number
   /** Most frames per second of a game. */
   maxFps: number
+  /** How many games a game counts as in the run limit of the Godot plugin, which is sized for Godot's smaller games. */
+  runSlots: number
   /** Frames per second that a window gets which cannot show the game's own picture, as every window on Windows. */
   streamFps: number
   /** Largest width of those frames, in pixels. */

@@ -20,6 +20,8 @@ describe('parseEngineArgs', () => {
     expect(() => parseEngineArgs(['--fixed-fps', '29.5'])).toThrow(new GodotInputError('engine_args: --fixed-fps takes an integer from 1 to 1000, got "29.5".'))
     expect(() => parseEngineArgs(['--time-scale', '0'])).toThrow(new GodotInputError('engine_args: --time-scale takes a number from 0.01 to 100, got "0".'))
     expect(() => parseEngineArgs(['--max-fps', ''])).toThrow(GodotInputError)
+    expect(parseEngineArgs(['--quit-after', '300'])).toEqual(['--quit-after', '300'])
+    expect(() => parseEngineArgs(['--quit-after', '0'])).toThrow(new GodotInputError('engine_args: --quit-after takes an integer from 1 to 10000000, got "0".'))
     expect(() => parseEngineArgs(['--delta-smoothing', 'maybe'])).toThrow(new GodotInputError('engine_args: --delta-smoothing takes enable or disable, got "maybe".'))
     expect(() => parseEngineArgs([1 as never])).toThrow(new GodotInputError('engine_args must be a list of strings.'))
   })

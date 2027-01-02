@@ -11,6 +11,7 @@ it('exports the library runtime and no plugin', () => {
     'FAILURE_CODE_META_KEY',
     'JsonLineWorker',
     'LostState',
+    'MemoryCheck',
     'SCRIPT_ERROR',
     'SESSION_SCOPE_CAPABILITY',
     'SESSION_SCOPE_META_KEY',

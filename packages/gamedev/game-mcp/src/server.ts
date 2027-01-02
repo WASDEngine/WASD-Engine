@@ -137,6 +137,42 @@ function isObject(value: JsonValue | undefined): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Names under which agents give `call_game_tool` a tool's arguments, besides `arguments`. */
+const ARGUMENTS_NAMES: readonly string[] = ['args', 'input', 'parameters', 'params']
+
+/**
+ * An object that an agent sent as it is or as JSON text.
+ * @param value - what the agent sent.
+ * @returns the object, or undefined for anything else.
+ */
+function sentObject(value: JsonValue | undefined): JsonObject | undefined {
+  if (isObject(value)) return value
+  if (typeof value !== 'string') return undefined
+  let parsed: JsonValue
+  try {
+    parsed = JSON.parse(value) as JsonValue
+  } catch {
+    // SyntaxError: the text is no JSON, so it holds no object.
+    return undefined
+  }
+  return isObject(parsed) ? parsed : undefined
+}
+
+/**
+ * The arguments that a call of `call_game_tool` holds for its tool: its `arguments`, else the object under one of
+ * {@link ARGUMENTS_NAMES} when it stands alone beside `name`, else every field beside `name`, so that none is dropped
+ * and the tool says what it lacks or does not take.
+ * @param args - the arguments of `call_game_tool` as the agent sent them.
+ * @returns the tool's arguments, or undefined when `arguments` holds no object.
+ */
+function targetArguments(args: JsonObject): JsonObject | undefined {
+  const { name: _tool, arguments: named, ...beside } = args
+  if (named !== undefined) return sentObject(named)
+  const fields = Object.keys(beside)
+  const [only] = fields
+  return fields.length === 1 && only !== undefined && ARGUMENTS_NAMES.includes(only) ? sentObject(beside[only]) ?? beside : beside
+}
+
 function errorResult(text: string): McpCallResult {
   return { isError: true, content: [{ type: 'text', text }] }
 }
@@ -244,9 +280,10 @@ async function callTool(
   let targetArgs = args
   if (name === CALL_TOOL) {
     if (typeof args.name !== 'string') return errorResult(`${CALL_TOOL} needs name, the tool to call.`)
-    if (args.arguments !== undefined && !isObject(args.arguments)) return errorResult(`${CALL_TOOL}: arguments must be an object.`)
+    const given = targetArguments(args)
+    if (given === undefined) return errorResult(`${CALL_TOOL}: arguments must be an object.`)
     target = args.name
-    targetArgs = args.arguments ?? {}
+    targetArgs = given
     if (target === SEARCH_TOOL || target === CALL_TOOL || target === CREATE_PROJECT_TOOL) {
       return callTool(serving, target, targetArgs, call, remote)
     }

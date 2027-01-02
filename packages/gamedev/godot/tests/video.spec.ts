@@ -350,11 +350,12 @@ describe('videoPath', () => {
       .toBe(`/work/game/recordings/${'A'.repeat(80)}_2026-11-14_09-05-03.mp4`)
   })
 
-  it('takes an .mp4 path inside the working directory or the project folder', () => {
+  it('takes an .mp4 path anywhere on this computer, relative to the working directory', () => {
     expect(videoPath('films/intro.mp4', '/work', project, new Date())).toBe('/work/films/intro.mp4')
     expect(videoPath('/work/game/clip.MP4', '/elsewhere', project, new Date())).toBe('/work/game/clip.MP4')
     expect(() => videoPath('clip.mov', '/work', project, new Date())).toThrow(new GodotVideoError('path must name an .mp4 file, got "clip.mov".'))
-    expect(() => videoPath('../outside.mp4', '/work', project, new Date())).toThrow(new GodotVideoError('path must lie inside the working directory or the project folder, got "../outside.mp4".'))
+    expect(videoPath('../films/intro.mp4', '/work', project, new Date())).toBe('/films/intro.mp4')
+    expect(videoPath('/tmp/clip.mp4', '/work', project, new Date())).toBe('/tmp/clip.mp4')
   })
 
   it('takes a res:// path in the project folder', () => {

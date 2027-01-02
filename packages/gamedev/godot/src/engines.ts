@@ -88,6 +88,8 @@ export interface GameEngineGame {
    * own; the plugin's configured `streamFps` and `streamMaxWidth` without it.
    */
   readonly stream?: { readonly fps: number; readonly maxWidth: number }
+  /** Run slots that the game takes, as many as the Godot games that need as much memory as it does; 1 without it. */
+  readonly runSlots?: number
   /** Deadline from launch to the harness handshake, in milliseconds. */
   readonly startTimeoutMs: number
   /** Grace between asking the game to quit and terminating it, in milliseconds. */

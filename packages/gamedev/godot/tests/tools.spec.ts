@@ -22,6 +22,18 @@ const posix = process.platform === 'win32' ? describe.skip : describe
 /** Deadline of a spec that starts several fake Godot processes, which a loaded machine starts slowly. */
 const PROCESSES_TIMEOUT = 30_000
 
+/** How a result says that the game's own code quit it. */
+const QUIT = 'The game quit by itself, as its code does with get_tree().quit(), such as on Escape or a Quit button.'
+
+/**
+ * Matches text that ends with how long the game ran.
+ * @param before - the text before that.
+ * @returns the matcher.
+ */
+function thenRanFor(before: string): RegExp {
+  return new RegExp(`^${before.replace(/[()[\].]/gu, '\\$&')} It ran for \\d+\\.\\d\\d s\\.$`, 'u')
+}
+
 let composition: Composition | undefined
 afterEach(async () => {
   await composition?.cleanup()
@@ -547,8 +559,8 @@ posix('observing the game', () => {
     expect((await fakeRequests(c.project)).filter(request => request.type === 'performance').at(-1)).toMatchObject({ scriptSeconds: 0.5, engineCalls: true })
     expect(text(await callTool(c, 'godot_performance', { seconds: 0.5, scripts: false, engine_calls: true })))
       .toContain('engine_calls times the engine methods of the profiled scripts, so it needs scripts.')
-    expect(text(await callTool(c, 'godot_performance', { seconds: 30 }))).toContain('seconds must be from 0.25 to 20.')
-    expect(text(await callTool(c, 'godot_performance', { seconds: 0.1 }))).toContain('seconds must be from 0.25 to 20.')
+    expect(text(await callTool(c, 'godot_performance', { seconds: 30 }))).toContain('Measured 20.00 s of real time')
+    expect(text(await callTool(c, 'godot_performance', { seconds: 0.1 }))).toContain('Measured 0.25 s of real time')
   })
 
   it('captures the audio mix with its measurements and the picture it asks for, and saves it as a WAV file on request', async () => {
@@ -646,7 +658,9 @@ posix('observing the game', () => {
       { level: 'stdout', message: 'three', time_ms: 1 },
     ]
     const c = await setup({ game: { game: { logs, logsOn: { eval: Array.from({ length: 40 }, (_, index) => ({ level: 'stdout', message: `${index} ${'x'.repeat(400)}`, time_ms: 1 })) } } } })
-    expect(text(await callTool(c, 'godot_logs'))).toContain('No game has run in this Session; call godot_run first.')
+    const early = await callTool(c, 'godot_logs')
+    expect(text(early)).toBe('No Godot game has run in this Session yet, so there is no log.')
+    expect(value(early)).toEqual({ entries: [], next: 0, missed: false, noGame: true })
     await callTool(c, 'godot_run')
     const all = (value(await callTool(c, 'godot_logs')) as { entries: unknown[]; next: number; missed: boolean })
     expect(all.entries).toMatchObject([{ message: 'one' }, { message: 'two' }, { message: 'three' }])
@@ -668,7 +682,13 @@ posix('observing the game', () => {
       read += more
     }
     expect(read).toBe(40)
-    expect(text(await callTool(c, 'godot_logs', { limit: 0 }))).toContain('limit must be from 1 to 1000.')
+  })
+
+  it('takes a limit beyond its range as the nearest one', async () => {
+    const c = await setup({ game: { game: { logs: ['one', 'two', 'three'].map(message => ({ level: 'stdout', message, time_ms: 1 })) } } })
+    await callTool(c, 'godot_run')
+    const listed = async (limit: number): Promise<number> => (value(await callTool(c, 'godot_logs', { since: 0, limit })) as { entries: unknown[] }).entries.length
+    expect([await listed(0), await listed(5000)]).toEqual([1, 3])
   })
 
   it('reports entries lost to a full log', async () => {
@@ -831,15 +851,41 @@ posix('driving the game', () => {
     expect(text(await callTool(c, tool, args))).toContain(message)
   })
 
-  it('refuses game requests while no game is running', async () => {
-    const c = await setup({ game: { game: { connect: 'never' } } })
-    expect(text(await callTool(c, 'godot_screenshot'))).toBe('Error: No game is running in this Session; call godot_run first.')
-    void c.godot.run(c.owner.agent.id, {}, new AbortController().signal)
-    await until(async () => (await fakeLog(c.project)).length > 0)
-    expect(text(await callTool(c, 'godot_eval', { expression: 'x' }))).toBe('Error: The game is starting or stopping; call godot_run to wait for it.')
-    await callTool(c, 'godot_stop')
-    expect(text(await callTool(c, 'godot_eval', { expression: 'x' }))).toBe('Error: The game is not running (exited); call godot_run to start it again.')
+  it('starts the game for a call that needs one', async () => {
+    const c = await setup({ game: { game: { logs: [{ level: 'warning', message: 'slow start', time_ms: 1 }] } } })
+    const first = await callTool(c, 'godot_eval', { expression: 'x' })
+    const started = 'The call started the game, since none had run in this Session.'
+    expect(text(first).endsWith(`\n\n${started}\nNew errors and warnings since your last Godot call:\n[warning] slow start`), text(first)).toBe(true)
+    expect(value(first)).toMatchObject({ startedGame: 'first' })
+    const second = await callTool(c, 'godot_eval', { expression: 'x' })
+    expect(text(second)).toMatch(/\n\nNo new errors or warnings\.$/u)
+    expect(value(second)).not.toHaveProperty('startedGame')
   })
+
+  it('waits for a game that is starting, and starts a stopped one again as it ran', async () => {
+    const c = await setup({ game: { game: { connectDelayMs: 300 } } })
+    await writeFile(join(c.project, 'level.tscn'), '')
+    const starting = callTool(c, 'godot_run', { scene: 'res://level.tscn', width: 320, height: 180 })
+    await until(() => c.godot.session(c.owner.agent).game !== undefined)
+    const paused = await callTool(c, 'godot_control', { action: 'pause' })
+    expect(value(paused)).toMatchObject({ paused: true })
+    expect(value(paused)).not.toHaveProperty('startedGame')
+    await starting
+    await callTool(c, 'godot_stop')
+    const shot = await callTool(c, 'godot_screenshot')
+    expect(text(shot)).toContain('\n\nThe call started the game again, with new state, since it had been stopped.\nNo new errors or warnings.')
+    expect(value(shot)).toMatchObject({ startedGame: 'again', paused: false })
+    expect(c.godot.session(c.owner.agent).game?.view()).toMatchObject({ phase: 'running', launch: { scene: 'res://level.tscn', width: 320, height: 180 } })
+  }, PROCESSES_TIMEOUT)
+
+  it('says why the game that a call needs does not run, and starts a failed one only for godot_run', async () => {
+    const c = await setup({ game: { game: { exitBeforeConnect: 2 } } })
+    expect(text(await callTool(c, 'godot_screenshot'))).toMatch(/^Error: The game did not keep running \(failed\)\./u)
+    await configureFake(c.project, { game: {} })
+    expect(text(await callTool(c, 'godot_screenshot'))).toMatch(/^Error: The game is not running \(failed\); call godot_run to start it again\.\n/u)
+    await callTool(c, 'godot_run')
+    expect((await callTool(c, 'godot_screenshot')).isError).toBeFalsy()
+  }, PROCESSES_TIMEOUT)
 
   it('quotes the crash when a request finds the game crashed', async () => {
     const c = await started({ game: { game: { exitOn: { type: 'eval', code: 3, closeFirst: true, stderr: 'fatal\n' } } } })
@@ -1036,11 +1082,94 @@ posix('result text', () => {
     expect(value(result)).not.toHaveProperty('scene')
   })
 
-  it('reports a game that ends during its first second, and why', async () => {
-    const c = await setup({ game: { game: { selfExitAfterMs: 100 } } })
-    expect(text(await callTool(c, 'godot_run'))).toBe('Error: The game did not keep running (exited).\n'
-      + 'The game quit by itself, as its code does with get_tree().quit(), such as on Escape or a Quit button.')
+  it('returns what a test scene printed that quit during the call, and why it ended', async () => {
+    const printed = (message: string) => ({ level: 'stdout', message, time_ms: 1 })
+    const exitLogs = [printed('jump: ok'), { level: 'warning', message: 'slow frame', time_ms: 2 }, printed('dash: FAILED\n1 of 2 passed')]
+    const c = await setup({ game: { game: { selfExitAfterMs: 300, exitLogs, replies: { wait: 'none' } } } })
+    const result = await callTool(c, 'godot_run', { wait: 60, screenshot: true })
+    expect(text(result).split('\n\n')).toEqual([
+      `The game started and has ended: Fake game (${c.project}); scene res://main.tscn, window 640x360, renderer fake / forward_plus, Godot 4.7.2-stable (fake), muted.`,
+      expect.stringMatching(thenRanFor(QUIT)),
+      'The game printed:\njump: ok\ndash: FAILED\n1 of 2 passed',
+      'Errors and warnings logged:\n[warning] slow frame',
+      'The screenshot after the start failed: the game had ended',
+    ])
+    expect(value(result)).toMatchObject({
+      phase: 'exited', ended: { quit: true }, printed: ['jump: ok', 'dash: FAILED', '1 of 2 passed'], screenshotError: 'the game had ended',
+    })
+    expect(value(result)).not.toHaveProperty('waited')
+    expect(result.content.some(block => block.type === 'image')).toBe(false)
+    // The game can also quit in the second that the call watches its start.
+    await configureFake(c.project, { game: { selfExitAfterMs: 100, exitCause: 'window' } })
+    const closed = text(await callTool(c, 'godot_run'))
+    expect(closed).toContain('\n\nThe game\'s window was closed, which quit the game. It ran for ')
+    expect(closed).toContain('\n\nThe game printed nothing.\n\nNo errors or warnings were logged.')
+  }, PROCESSES_TIMEOUT)
+
+  it('quotes the last lines of a long test run and counts those before them', async () => {
+    const exitLogs = Array.from({ length: 200 }, (_, index) => ({ level: 'stdout', message: `check ${index}`, time_ms: 1 }))
+    const c = await setup({ game: { game: { selfExitAfterMs: 100, exitLogs } } })
+    const result = await callTool(c, 'godot_run')
+    expect(value(result)).toMatchObject({ morePrinted: 140 })
+    expect((value(result) as { printed: string[] }).printed).toEqual(Array.from({ length: 60 }, (_, index) => `check ${index + 140}`))
+    expect(text(result)).toContain('\n\nThe game printed 200 lines, which godot_logs shows; the last 60:\ncheck 140\n')
   })
+
+  it('says that the user stopped or restarted the game while the call watched its start', async () => {
+    const c = await setup({ game: { game: { replies: { wait: 'none' } } } })
+    const requested = async (type: string, count: number): Promise<boolean> =>
+      (await fakeRequests(c.project)).filter(request => request.type === type).length >= count
+    const stopped = callTool(c, 'godot_run', { wait: 60 })
+    await until(() => requested('wait', 1), PROCESSES_TIMEOUT)
+    await c.godot.stop(c.owner.agent.id, new AbortController().signal)
+    const result = await stopped
+    expect(result.isError, text(result)).toBe(false)
+    expect(text(result).split('\n\n').slice(0, 2)).toEqual([
+      expect.stringMatching(/^The game started and has ended: /u),
+      expect.stringMatching(thenRanFor('The game was stopped during this call, in the Game tab or by another call.')),
+    ])
+    expect(text(result)).not.toContain('The game printed')
+    expect(value(result)).toMatchObject({ phase: 'exited', ended: { quit: false } })
+
+    const restarted = callTool(c, 'godot_run', { wait: 60 })
+    await until(() => requested('wait', 2), PROCESSES_TIMEOUT)
+    await c.godot.run(c.owner.agent.id, {}, new AbortController().signal)
+    expect(text(await restarted)).toContain('The game was started again during this call, in the Game tab or by another call, so the tools now act on the newer game.')
+  }, PROCESSES_TIMEOUT)
+
+  it('still fails for a game that crashes while the call waits', async () => {
+    const c = await setup({ game: { game: { exitOn: { type: 'wait', code: 3, stderr: 'fatal\n' } } } })
+    const result = await callTool(c, 'godot_run', { wait: 1 })
+    expect(result.isError).toBe(true)
+    const crash = 'Error: The game did not keep running (crashed).\nThe game crashed (exit code 3).\nLast output:\nfatal'
+    expect(text(result).startsWith(crash), text(result)).toBe(true)
+  })
+
+  it('returns the end of a game that evaluated code or a wait ended', async () => {
+    const walk = { logs: [{ level: 'stdout', message: 'PASS', time_ms: 1 }], exit: { code: 0, cause: 'game' } }
+    const c = await started({ game: { game: { code: { walk } } } })
+    const evaluated = await callTool(c, 'godot_eval', { code: 'walk', screenshot: true })
+    expect(text(evaluated).split('\n\n')).toEqual([
+      expect.stringMatching(thenRanFor(`The evaluation returned no value, as it ended with the game. ${QUIT}`)),
+      'Printed:\nPASS',
+      'The screenshot after the evaluation failed: the game had quit',
+    ])
+    expect(value(evaluated)).toMatchObject({ value: null, valueType: 'Nil', ended: { quit: true }, printed: ['PASS'] })
+
+    await configureFake(c.project, { game: { selfExitAfterMs: 1500, exitLogs: [{ level: 'stdout', message: 'done', time_ms: 5 }], replies: { wait: 'none' } } })
+    await callTool(c, 'godot_run')
+    const waited = await callTool(c, 'godot_wait', { seconds: 60, screenshot: true })
+    expect(text(waited).split('\n\n')).toEqual([
+      expect.stringMatching(/^The game ended after \d+\.\d\d s of the wait\. The game quit by itself, .+ It ran for \d+\.\d\d s\.$/u),
+      'The game printed:\ndone',
+      'The screenshot after the wait failed: the game had ended',
+    ])
+    expect(value(waited)).toMatchObject({ ended: { quit: true }, printed: ['done'], paused: false, timedOut: false })
+    // Code that fails as the game is stopped returned nothing and says so.
+    await configureFake(c.project, { game: { exitOn: { type: 'wait', code: 3 } } })
+    await callTool(c, 'godot_run')
+    expect(text(await callTool(c, 'godot_wait', { seconds: 1 }))).toBe('Error: The game crashed (exit code 3).')
+  }, PROCESSES_TIMEOUT)
 
   it('says that a closed window ended the game in the next call', async () => {
     const c = await started({ game: { game: { selfExitAfterMs: 1500, exitCause: 'window' } } })
@@ -1074,9 +1203,11 @@ posix('result text', () => {
     expect(note).toContain('such as res://PhysicsCore.cs. WASD Engine\'s Godot has no .NET')
     expect(text(await callTool(c, 'godot_run'))).toMatch(/^The game is running: /u)
     expect(text(await callTool(c, 'godot_run')).split('\n\n').slice(1)).toEqual([`Errors and warnings logged while importing and starting:\n${issues}`])
-    // A game that ends during its start fails the call with the same list.
+    // A game that quits during its start returns the same list, and one that crashes fails the call with it.
     await configureFake(c.project, { import: { stderr: 'WARNING: texture import is slow\n' }, game: { logs, selfExitAfterMs: 100 } })
-    expect(text(await callTool(c, 'godot_run'))).toContain(`\nErrors and warnings:\n${issues}`)
+    expect(text(await callTool(c, 'godot_run'))).toContain(`\n\nErrors and warnings logged:\n${issues}`)
+    await configureFake(c.project, { import: { stderr: 'WARNING: texture import is slow\n' }, game: { logs, exitOn: { type: 'wait', code: 3 } } })
+    expect(text(await callTool(c, 'godot_run', { wait: 1 }))).toContain(`\nErrors and warnings:\n${issues}`)
   }, PROCESSES_TIMEOUT)
 })
 

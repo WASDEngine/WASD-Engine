@@ -1,11 +1,12 @@
 /**
  * What the Godot tool groups share: the argument and result schemas, the limits and wording of their arguments, and
- * the steps every call takes: find the calling Agent's Session and its running game, run the operation and close it
- * with the report of the run's new errors and warnings, and send input events and screenshot regions to the game
- * window.
+ * the steps every call takes: find the calling Agent's Session and its running game, or start it for a call that needs
+ * one, run the operation and close it with the report of the run's new errors and warnings, and send input events and
+ * screenshot regions to the game window.
  */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { InferValue, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { untilAborted } from './abort.ts'
 import { argumentError, GODOT_ERROR, GodotError, restated } from './errors.ts'
 import { hasPointerEvents, hasPointerPositions, placePointer, screenshotToWindow, type SequenceEvent, type ToolInputEvent } from './input.ts'
 import { isReportedEntry, reportEntries, type EntryReport } from './log-report.ts'
@@ -14,7 +15,7 @@ import { GodotRunStateError, type GodotRun, type ScreenshotRegion } from './run.
 import type { GodotSession, ScreenshotFrame } from './runs.ts'
 import { formatDigest, formatLogEntry, type Digest, type ReportedLogEntry } from './tool-text.ts'
 import type { GodotToolHost, GodotToolWording } from './tools.ts'
-import type { GodotLogEntry } from './types.ts'
+import type { GodotLogEntry, GodotRunLaunch, GodotRunRequest } from './types.ts'
 
 /** Most groups of equal errors and warnings listed in a result's closing report. */
 export const DIGEST_ENTRIES = 10
@@ -98,11 +99,15 @@ export const REPORTED_ENTRY_SCHEMA = {
 const ISSUE_COUNTS_SCHEMA = { type: 'object', additionalProperties: false, properties: { errors: INTEGER, warnings: INTEGER } } as const
 
 /**
- * The schema of the closing report of a result: the errors and warnings the Session's runs logged since its previous
- * Godot tool call, first those of the runs that restarts replaced, with how many of them full logs discarded before a
- * result listed them; or that none were.
+ * The schema of the closing report of a result: whether the call started the game that it needed, and the errors and
+ * warnings the Session's runs logged since its previous Godot tool call, first those of the runs that restarts replaced,
+ * with how many of them full logs discarded before a result listed them; or that none were.
  */
 export const DIGEST_SCHEMA = {
+  startedGame: {
+    type: 'string', enum: ['first', 'again'],
+    description: 'Set when the call needed a running game and started it: the first of the Session, or again after it was stopped, with new state.',
+  },
   newErrorsBeforeRestart: { type: 'array', items: REPORTED_ENTRY_SCHEMA },
   moreNewErrorsBeforeRestart: { type: 'integer' },
   droppedBeforeRestart: ISSUE_COUNTS_SCHEMA,
@@ -117,6 +122,21 @@ export const PRINTED_SCHEMA = {
   printed: { type: 'array', items: { type: 'string' } },
   morePrinted: { type: 'integer' },
 } as const
+
+/** The schema of the end of a game that quit or was stopped before the call that used it was done, in a result value. */
+export const ENDED_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    reason: { ...STRING, description: 'Why the game ended.' },
+    seconds: { type: 'number', description: 'Real seconds that the game ran; absent when it was stopped before it ran.' },
+    quit: { ...BOOLEAN, description: 'Whether the game quit by itself, as a test scene does; false when it was stopped.' },
+  },
+  description: 'How the game ended, when it quit or was stopped before the call was done.',
+} as const
+
+/** How a game ended that quit or was stopped before the call that used it was done. */
+export type GameEnd = InferValue<typeof ENDED_SCHEMA>
 
 /** The stored image: the attachment reference that the attachment store returned for it. */
 export const IMAGE_OBJECT = {
@@ -313,21 +333,68 @@ export function windowEvents(
 }
 
 /**
- * The Session's game, when it runs and takes requests.
- * @param session - the calling Session's Godot state.
- * @returns the running game.
- * @throws {GodotRunStateError} `GODOT_NOT_RUNNING`, which tells the model to start the game, or to wait while it starts or
- *   stops.
+ * The launch options of a run, as a request that starts the game again with them.
+ * @param launch - what the run was launched with.
+ * @returns the scene, size, renderer, and arguments of the request.
  */
-export function requireRunning(session: GodotSession): GodotRun {
-  const run = session.game
-  if (run === undefined) throw new GodotRunStateError('No game is running in this Session; call godot_run first.')
-  if (run.terminal) {
-    const view = run.view()
-    throw new GodotRunStateError(`The game is not running (${view.phase}); call godot_run to start it again.${view.message === undefined ? '' : `\n${view.message}`}`)
+export function launchRequest(launch: GodotRunLaunch): Omit<GodotRunRequest, 'project' | 'muted'> {
+  return {
+    ...launch.scene === undefined ? {} : { scene: launch.scene },
+    ...launch.width === undefined || launch.height === undefined ? {} : { width: launch.width, height: launch.height },
+    ...launch.web === true ? { web: true } : {},
+    ...launch.args === undefined ? {} : { args: launch.args },
+    ...launch.engineArgs === undefined ? {} : { engineArgs: launch.engineArgs },
   }
-  if (!run.connected) throw new GodotRunStateError('The game is starting or stopping; call godot_run to wait for it.')
-  return run
+}
+
+/**
+ * The failure of a call that needs a game which ended.
+ * @param run - the ended run.
+ * @returns the error, which names the run's phase and why it ended.
+ */
+function notRunning(run: GodotRun): GodotRunStateError {
+  const view = run.view()
+  return new GodotRunStateError(`The game is not running (${view.phase}); call godot_run to start it again.${view.message === undefined ? '' : `\n${view.message}`}`)
+}
+
+/** The running game of a call that needs one, and whether the call started it. */
+interface ReadyGame {
+  readonly run: GodotRun
+  readonly started?: NonNullable<Digest['startedGame']>
+}
+
+/**
+ * The Session's game, running and ready for requests. A game that is starting is waited for. Without a game the call
+ * starts the main scene, and a game that was stopped it starts again with its launch options. A game that crashed, did
+ * not start, or quit by itself stays as it is: the call then needs to know why, and a test scene would quit again.
+ * @param host - plugin operations the tools call.
+ * @param agent - the calling Agent.
+ * @param session - its Session's Godot state.
+ * @param signal - the call's cancellation.
+ * @returns the running game.
+ * @throws {GodotRunStateError} `GODOT_NOT_RUNNING` for a game that ended otherwise than by a stop, and while another
+ *   engine's game runs in the Session, which a start would replace.
+ * @throws {GodotError} `GODOT_GAME_ENDED` when the started game does not keep running.
+ */
+async function readyGame(host: GodotToolHost, agent: Agent, session: GodotSession, signal: AbortSignal): Promise<ReadyGame> {
+  const current = session.game
+  if (current === undefined && session.run?.terminal === false) throw new GodotRunStateError('No game is running in this Session; call godot_run first.')
+  if (current !== undefined) {
+    if (!current.terminal && !current.connected) await untilAborted(current.started(), signal)
+    if (current.connected) return { run: current }
+    // A game that is about to end tells only then whether it was stopped.
+    await untilAborted(current.whenEnded(), signal)
+    if (current.quit || current.view().phase !== 'exited') throw notRunning(current)
+  }
+  const view = current?.view()
+  const run = await host.run(agent, view === undefined
+    ? { project: (await host.resolveProject(agent, undefined, signal)).dir, muted: host.agentRunsMuted }
+    : { project: view.projectDir, ...launchRequest(view.launch), muted: view.muted }, signal)
+  await awaitStartupLogs(run, signal)
+  const failure = await endedFailure(run, session)
+  if (failure !== undefined) throw failure
+  if (!run.connected) throw notRunning(run)
+  return { run, started: view === undefined ? 'first' : 'again' }
 }
 
 /**
@@ -358,15 +425,36 @@ export async function startupIssues(run: GodotRun, session: GodotSession): Promi
 }
 
 /**
- * The failure of a game that ended during its start: its phase, its message, and the errors and warnings it logged,
+ * How a run's game ended, when it quit by itself or was stopped: an outcome for the call's result, and no failure.
+ * @param run - the run, read afresh, since the game can end at any time.
+ * @param session - the calling Session's Godot state, whose queue tells whether a stop began another start.
+ * @returns the end, or undefined while the game runs, and for a crash and a start that failed.
+ */
+export async function gameEnd(run: GodotRun, session: GodotSession): Promise<GameEnd | undefined> {
+  const view = run.view()
+  if (!run.terminal || view.phase !== 'exited') return undefined
+  const seconds = run.ranSeconds
+  const ran = seconds === undefined ? {} : { seconds: Math.round(seconds * 100) / 100 }
+  if (run.quit) return { reason: view.message ?? 'The game quit.', ...ran, quit: true }
+  // A restart stops the game and makes the next run the Session's in one step of the Session's queue.
+  await session.serialize(async () => {})
+  const reason = view.message ?? (session.run === run
+    ? 'The game was stopped during this call, in the Game tab or by another call.'
+    : 'The game was started again during this call, in the Game tab or by another call, so the tools now act on the newer game.')
+  return { reason, ...ran, quit: false }
+}
+
+/**
+ * The failure of a game that crashed or did not start: its phase, its message, and the errors and warnings it logged,
  * which the closing report then does not repeat.
  * @param run - the started run, read afresh, since the game can end at any time.
  * @param session - the calling Session's Godot state.
- * @returns the error, with the code `GODOT_GAME_ENDED`, or undefined while the game has not ended.
+ * @returns the error, with the code `GODOT_GAME_ENDED`, or undefined while the game runs and for one that quit or was
+ *   stopped, whose end {@link gameEnd} gives.
  */
 export async function endedFailure(run: GodotRun, session: GodotSession): Promise<GodotError | undefined> {
-  if (!run.terminal) return undefined
   const view = run.view()
+  if (!run.terminal || view.phase === 'exited') return undefined
   const listed = (await startupIssues(run, session)).entries.map(formatLogEntry).join('\n')
   return new GodotError(`The game did not keep running (${view.phase}).${view.message === undefined ? '' : `\n${view.message}`}${listed === '' ? '' : `\nErrors and warnings:\n${listed}`}`,
     GODOT_ERROR.gameEnded)
@@ -374,31 +462,38 @@ export async function endedFailure(run: GodotRun, session: GodotSession): Promis
 
 /**
  * Run a tool body against the calling Session and close its value with the report of the new errors and warnings. A
- * failure's message carries the report too, when it lists entries, and the failure keeps its code ({@link restated}); a
+ * failure's message carries the report too, when it says something, and the failure keeps its code ({@link restated}); a
  * cancellation passes through as it is.
  * @param host - plugin operations the tools call.
  * @param exec - the tool call.
- * @param body - the work of the call, given the calling Agent and its Session's Godot state.
+ * @param body - the work of the call, given the calling Agent, its Session's Godot state, and a function that returns the
+ *   Session's running game ({@link readyGame}); the report says when that started the game.
  * @param options - how the report treats a clean log, steps, and entries the result reports itself.
  * @returns the body's value with the report.
  */
 export async function invoke<T extends object>(
   host: GodotToolHost,
   exec: ToolRunContext,
-  body: (agent: Agent, session: GodotSession) => T | Promise<T>,
+  body: (agent: Agent, session: GodotSession, game: () => Promise<GodotRun>) => T | Promise<T>,
   options: DigestOptions = {},
 ): Promise<T & Digest> {
   const agent = requireAgent(exec)
   const session = host.sessions.session(agent)
+  const start: Pick<Digest, 'startedGame'> = {}
+  const game = async (): Promise<GodotRun> => {
+    const { run, started } = await readyGame(host, agent, session, exec.signal)
+    if (started !== undefined) start.startedGame = started
+    return run
+  }
   let value: T
   try {
-    value = await body(agent, session)
+    value = await body(agent, session, game)
   } catch (error) {
-    const report = formatDigest(await takeDigest(session, { ...options, clean: false }))
+    const report = formatDigest({ ...start, ...await takeDigest(session, { ...options, clean: false }) })
     if (report === '') throw error
     throw restated(error, `${(error as Error).message}\n\n${report}`, exec.signal)
   }
-  return { ...value, ...await takeDigest(session, options) }
+  return { ...value, ...start, ...await takeDigest(session, options) }
 }
 
 /**
@@ -472,6 +567,17 @@ export function windowRegion(
     height: Math.max(1, Math.ceil(region.height * scaleY)),
     minWidth,
   }
+}
+
+/**
+ * Bring a number that a call gives into the range that the tool takes.
+ * @param value - the number.
+ * @param min - the smallest that the tool takes.
+ * @param max - the largest.
+ * @returns the number, or the end of the range that it lies beyond.
+ */
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
 }
 
 /**

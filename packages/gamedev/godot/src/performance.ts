@@ -493,7 +493,12 @@ function signed(value: number): string {
   return CHANGE_COUNT.format(value)
 }
 
-function mebibytes(bytes: number): string {
+/**
+ * An amount of memory for a message.
+ * @param bytes - the bytes.
+ * @returns the amount in MiB with one decimal, such as `512.0 MiB`.
+ */
+export function mebibytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
 }
 

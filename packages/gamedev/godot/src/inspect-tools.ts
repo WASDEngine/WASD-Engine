@@ -11,15 +11,15 @@ import { parseToolInputEvents } from './input.ts'
 import { isListedEntry, printedFields, printedLines } from './log-report.ts'
 import { formatPerformance, PERFORMANCE_PROPERTIES, summarizePerformance } from './performance.ts'
 import { formatTree } from './run-text.ts'
-import { GodotCodeError, GodotRequestError, GodotRunStateError, MAX_INPUT_EVENTS, type EvalReply, type ListedEntries } from './run.ts'
+import { GodotCodeError, GodotRequestError, MAX_INPUT_EVENTS, type EvalReply, type ListedEntries } from './run.ts'
 import { captureWithInput, checkSaveArgs, holdSaveFile, savingTo, screenshotAfter } from './screenshot-capture.ts'
 import {
-  AUDIO_SECONDS, BOOLEAN, boundedInteger, CODE_SECONDS, DIGEST_SCHEMA, ENTRY_SCHEMA, EVENT_SCHEMA, IMAGE_OBJECT, INTEGER, invoke, LEVELS,
-  PERFORMANCE_SECONDS, PRINTED_SCHEMA, requireRunning, SCREENSHOT_SCHEMA, STRING, windowEvents,
+  AUDIO_SECONDS, BOOLEAN, boundedInteger, clamp, CODE_SECONDS, DIGEST_SCHEMA, ENDED_SCHEMA, ENTRY_SCHEMA, EVENT_SCHEMA, gameEnd,
+  IMAGE_OBJECT, INTEGER, invoke, LEVELS, PERFORMANCE_SECONDS, PRINTED_SCHEMA, SCREENSHOT_SCHEMA, STRING, windowEvents,
 } from './tool-parts.ts'
 import {
-  describeOutcome, formatDigest, formatLogEntry, formatPrinted, imageBlocks, PRINTED_CHARS, PRINTED_LINES, screenshotBlocks, TEXT_BUDGET,
-  textResult, toolLogEntry, type ToolLogEntry,
+  describeEnd, describeOutcome, formatDigest, formatLogEntry, formatPrinted, imageBlocks, PRINTED_CHARS, PRINTED_LINES, screenshotBlocks,
+  TEXT_BUDGET, textResult, toolLogEntry, type ToolLogEntry,
 } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
 import type { GodotLogEntry, GodotLogLevel } from './types.ts'
@@ -88,6 +88,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
           properties: {
             value: { type: 'json', required: true },
             valueType: STRING,
+            ended: ENDED_SCHEMA,
             ...PRINTED_SCHEMA,
             screenshot: SCREENSHOT_SCHEMA,
             screenshotError: { type: 'string' },
@@ -96,7 +97,9 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
         },
         render: (_args, value) => [
           ...textResult(
-            `${value.valueType}: ${JSON.stringify(value.value)}`,
+            value.ended === undefined
+              ? `${value.valueType}: ${JSON.stringify(value.value)}`
+              : `The evaluation returned no value, as it ended with the game. ${describeEnd(value.ended)}`,
             formatPrinted(value),
             describeOutcome(value, 'the evaluation'),
             formatDigest(value),
@@ -115,8 +118,8 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
         }
         // The errors that code stopped at are in the failure's message, so the closing report leaves them out.
         let listed: ListedEntries | undefined
-        return invoke(host, exec, async (agent, session) => {
-          const run = requireRunning(session)
+        return invoke(host, exec, async (agent, session, game) => {
+          const run = await game()
           const target = args.screenshot === true ? await surface.screenshots(exec, agent) : undefined
           const before = run.logs.lastSeq
           let reply: EvalReply
@@ -125,6 +128,13 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
               ? await run.evaluate(source, args.node, exec.signal)
               : await run.runCode(source, args.node, seconds * 1000, exec.signal)
           } catch (error) {
+            exec.signal.throwIfAborted()
+            // Code may quit the game, as a test does once it printed its results.
+            const ended = await gameEnd(run, session)
+            if (ended?.quit === true) {
+              const last = printedLines(run.logs.filter(entry => entry.seq > before), PRINTED_LINES, PRINTED_CHARS)
+              return { value: null, valueType: 'Nil', ended, ...printedFields(last), ...target === undefined ? {} : { screenshotError: 'the game had quit' } }
+            }
             if (error instanceof GodotCodeError) listed = error.listed
             throw withPrinted(withTimeoutHint(error, seconds, exec.signal), run.logs.filter(entry => entry.seq > before), exec.signal)
           }
@@ -162,8 +172,8 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
       async execute(args, exec) {
         const depth = boundedInteger(args.depth, 'depth', 6, 0, 64)
         const maxNodes = boundedInteger(args.max_nodes, 'max_nodes', 400, 1, 5000)
-        return invoke(host, exec, async (_agent, session) => {
-          const reply = await requireRunning(session).tree(args.node, depth, maxNodes, exec.signal)
+        return invoke(host, exec, async (_agent, _session, game) => {
+          const reply = await (await game()).tree(args.node, depth, maxNodes, exec.signal)
           return { tree: reply.tree, truncated: reply.truncated }
         })
       },
@@ -196,14 +206,11 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
         ),
       },
       async execute(args, exec) {
-        const seconds = args.seconds ?? PERFORMANCE_SECONDS.default
-        if (!(seconds >= PERFORMANCE_SECONDS.min && seconds <= PERFORMANCE_SECONDS.max)) {
-          throw argumentError(`seconds must be from ${PERFORMANCE_SECONDS.min} to ${PERFORMANCE_SECONDS.max}.`)
-        }
+        const seconds = clamp(args.seconds ?? PERFORMANCE_SECONDS.default, PERFORMANCE_SECONDS.min, PERFORMANCE_SECONDS.max)
         const engineCalls = args.engine_calls === true
         if (engineCalls && args.scripts === false) throw argumentError('engine_calls times the engine methods of the profiled scripts, so it needs scripts.')
-        return invoke(host, exec, async (_agent, session) => {
-          const run = requireRunning(session)
+        return invoke(host, exec, async (_agent, _session, game) => {
+          const run = await game()
           const sample = await run.performance(seconds, args.scripts === false ? 0 : seconds, engineCalls, exec.signal)
           return summarizePerformance(sample, run.view().windowless)
         })
@@ -259,8 +266,8 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
         }
         checkSaveArgs(args, '.wav')
         const events = args.events === undefined ? undefined : parseToolInputEvents(args.events, MAX_INPUT_EVENTS)
-        return invoke(host, exec, async (agent, session) => {
-          const run = requireRunning(session)
+        return invoke(host, exec, async (agent, session, game) => {
+          const run = await game()
           const delivered = windowEvents(session, run, events, args.coordinate_space)
           // The file is held before the capture, so a refused path wastes no capture.
           const file = await holdSaveFile(host, agent, run, args, '.wav', exec.signal)
@@ -302,22 +309,26 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
             entries: { type: 'array', items: ENTRY_SCHEMA, required: true },
             next: INTEGER,
             missed: BOOLEAN,
+            noGame: { type: 'boolean', description: 'True when no Godot game has run in this Session yet, so that there is no log.' },
             ...DIGEST_SCHEMA,
           },
         },
-        render: (_args, value) => textResult(
-          value.entries.length === 0 ? 'No new log entries.' : value.entries.map(formatLogEntry).join('\n'),
-          value.missed ? 'Older entries after the cursor were discarded because the log is full.' : '',
-          `Next cursor: ${value.next}.`,
-          formatDigest(value),
-        ),
+        render: (_args, value) => {
+          if (value.noGame === true) return textResult('No Godot game has run in this Session yet, so there is no log.')
+          return textResult(
+            value.entries.length === 0 ? 'No new log entries.' : value.entries.map(formatLogEntry).join('\n'),
+            value.missed ? 'Older entries after the cursor were discarded because the log is full.' : '',
+            `Next cursor: ${value.next}.`,
+            formatDigest(value),
+          )
+        },
       },
       async execute(args, exec) {
-        const limit = boundedInteger(args.limit, 'limit', 200, 1, 1000)
+        const limit = clamp(args.limit ?? 200, 1, 1000)
         const levels = args.levels === undefined ? undefined : new Set<GodotLogLevel>(args.levels)
         return invoke(host, exec, (_agent, session) => {
           const run = session.game
-          if (run === undefined) throw new GodotRunStateError('No game has run in this Session; call godot_run first.')
+          if (run === undefined) return { entries: [], next: 0, missed: false, noGame: true }
           const page = run.logs.after(args.since ?? session.logCursor, limit, entry => levels === undefined || levels.has(entry.level))
           // Keep the listed entries within the text budget; the cursor stops at the last one listed.
           const entries: ToolLogEntry[] = []
