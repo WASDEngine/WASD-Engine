@@ -158,6 +158,7 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
       timeoutMs: review.timeoutMs,
       memoryMs: review.reviewMemoryMs,
       now: Date.now,
+      image: () => Promise.reject(new Error('no review in this spec')),
       review: () => Promise.reject(new Error('no review in this spec')),
     })],
     ['@deepseek-ai/dsh-devlog', devlogMcpProvider(new Devlog({ maxMedia: 4, maxDetailsChars: 2000 }))],
@@ -169,7 +170,8 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
     ['@deepseek-ai/dsh-polyhaven', polyHavenMcpProvider(host)],
     ['@deepseek-ai/dsh-ambientcg', ambientCgMcpProvider(host)],
     ['@deepseek-ai/dsh-game-audio', audioMcpProvider(host)],
-    ['@deepseek-ai/dsh-godot', godotMcpProvider(host, () => Promise.reject(new Error('no runtime in this spec')), godotRelease())],
+    // So do the tools that start a game.
+    ['@deepseek-ai/dsh-godot', godotMcpProvider({ startLimitMs: 1 } as never, () => Promise.reject(new Error('no runtime in this spec')), godotRelease())],
     ['@deepseek-ai/dsh-unreal', unrealMcpProvider(host, () => Promise.reject(new Error('no Unreal Engine in this spec')),
       releaseOf(Unreal.Config({ dataRoot: join(DATA, 'unreal') }).ownBuildVersion))],
     ['@deepseek-ai/dsh-game-assets', assetMcpProvider(host)],

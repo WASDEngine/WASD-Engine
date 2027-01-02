@@ -3140,6 +3140,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{GodotProjectError} without `project.godot` in the project folder.', '{GodotCSharpError} for a project written in C#, which the runtime cannot export, before anything is downloaded.', '{GodotTemplateError} when the Linux template cannot be downloaded.', '{GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
       },
       {
+        signature: 'limitAfterStart(seconds: number): number',
+        description: 'The time limit of a tool call that may first import a project or start its game, for the tools of other plugins on the Host, such as one that runs runInstances.',
+        parameters: [{ name: 'seconds', description: 'the longest time that the call itself needs.' }],
+        returns: 'milliseconds.',
+      },
+      {
         signature: 'async runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport>',
         description: 'Run a group of headless instances of a project at once, each running the main scene with environment entries of its own, such as a multiplayer game\'s server and its clients in a local test. The group first imports the project when its import data may be outdated, and holds one of the `maxHeadlessProcesses` slots and the project\'s import turn while it runs. For other plugins on the Host; the Game tab and the `godot_*` tools do not call it.',
         parameters: [{ name: 'request', description: 'absolute project folder, the instances, and the group\'s deadline.' }, { name: 'signal', description: 'cancellation; it stops every instance.' }],
@@ -7741,7 +7747,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'game-mcp/check-unreal-human',
     mode: 'serial',
-    signature: '\'game-mcp/check-unreal-human\'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<void>',
+    signature: '\'game-mcp/check-unreal-human\'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<string | undefined>',
     summary: 'Ask whether an Unreal project can take a rigged GLB, before one is built for it.',
     description: 'Ask whether an Unreal project can take a rigged GLB, before one is built for it. Nothing of the project changes.',
     parameters: [{ name: 'projectDir', description: 'absolute Unreal project directory.' }, { name: 'name', description: 'asset name of the requested character.' }, { name: 'built', description: 'whether the GLB is there already, after an import that failed or was cut off; what that import left in the project is then no reason against it.' }, { name: 'convert', description: 'whether the user agreed to convert a project of an older Unreal Engine.' }, { name: 'signal', description: 'cancels the question.' }],
@@ -8757,6 +8763,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ArchiveSessionOptions',
     declaration: 'export interface ArchiveSessionOptions {\n    readonly stopActivity?: boolean;\n}',
+  },
+  {
+    name: 'ArgumentNames',
+    declaration: 'export type ArgumentNames = OtherNames | ((args: JsonObject) => OtherNames);',
   },
   {
     name: 'AskOptions',
@@ -11000,7 +11010,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpTool',
-    declaration: 'export interface GameMcpTool {\n    readonly name: string;\n    readonly definition: ToolDefinition;\n    readonly description?: string;\n    readonly inputSchema?: JsonObject;\n    readonly readOnly?: boolean;\n    readonly structuredContent?: boolean;\n    readonly spendsUsage?: boolean;\n    readonly prepare?: (args: JsonObject, call: GameMcpCall) => Promise<GameMcpPreparedCall>;\n    readonly content?: (value: JsonValue, args: JsonObject, exec: ToolRunContext) => GameMcpContentResult;\n    readonly failureContent?: (error: unknown, args: JsonObject) => GameMcpContentResult;\n    readonly confirmation?: (value: JsonValue) => GameMcpConfirmation | undefined;\n}',
+    declaration: 'export interface GameMcpTool {\n    readonly name: string;\n    readonly definition: ToolDefinition;\n    readonly description?: string;\n    readonly inputSchema?: JsonObject;\n    readonly otherNames?: ArgumentNames;\n    readonly readOnly?: boolean;\n    readonly structuredContent?: boolean;\n    readonly spendsUsage?: boolean;\n    readonly prepare?: (args: JsonObject, call: GameMcpCall) => Promise<GameMcpPreparedCall>;\n    readonly content?: (value: JsonValue, args: JsonObject, exec: ToolRunContext) => GameMcpContentResult;\n    readonly failureContent?: (error: unknown, args: JsonObject) => GameMcpContentResult;\n    readonly confirmation?: (value: JsonValue) => GameMcpConfirmation | undefined;\n}',
   },
   {
     name: 'GameMcpToolOwner',
@@ -11112,7 +11122,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotCommandOutcome',
-    declaration: 'export interface GodotCommandOutcome {\n    readonly exit: SubprocessOutcome;\n    readonly timedOut: boolean;\n    readonly stdout: string;\n    readonly stderr: string;\n    readonly silentMs: number;\n}',
+    declaration: 'export interface GodotCommandOutcome {\n    readonly exit: SubprocessOutcome;\n    readonly timedOut: boolean;\n    readonly stalled: boolean;\n    readonly stdout: string;\n    readonly stderr: string;\n    readonly silentMs: number;\n}',
   },
   {
     name: 'GodotControlRequest',
@@ -11244,7 +11254,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotRunSpec',
-    declaration: 'export interface GodotRunSpec {\n    readonly runId: string;\n    readonly startedBy: GodotRunStarter;\n    readonly project: GodotProject;\n    readonly aceMusic?: boolean;\n    readonly note?: string;\n    readonly scene?: string;\n    readonly size?: {\n        readonly width: number;\n        readonly height: number;\n    };\n    readonly scale?: number;\n    readonly args: readonly string[];\n    readonly engineArgs: readonly string[];\n    readonly muted: boolean;\n    readonly web: boolean;\n    readonly runtime: ResolvedGodotRuntime | GameEngineLaunch;\n    readonly windowless: boolean;\n    readonly harnessPath: string;\n    readonly hostPid: number;\n    readonly importBeforeRun: boolean;\n    readonly importTimeoutMs: number;\n    readonly startTimeoutMs: number;\n    readonly requestTimeoutMs: number;\n    readonly busyTimeoutMs: number;\n    readonly stopGraceMs: number;\n    readonly outputBytes: number;\n    readonly maxLogEntries: number;\n    readonly stream: StreamSettings;\n    readonly hidden: {\n        readonly fps: number;\n        readonly delayMs: number;\n    };\n}',
+    declaration: 'export interface GodotRunSpec {\n    readonly runId: string;\n    readonly startedBy: GodotRunStarter;\n    readonly project: GodotProject;\n    readonly aceMusic?: boolean;\n    readonly note?: string;\n    readonly scene?: string;\n    readonly size?: {\n        readonly width: number;\n        readonly height: number;\n    };\n    readonly scale?: number;\n    readonly args: readonly string[];\n    readonly engineArgs: readonly string[];\n    readonly muted: boolean;\n    readonly web: boolean;\n    readonly runtime: ResolvedGodotRuntime | GameEngineLaunch;\n    readonly windowless: boolean;\n    readonly harnessPath: string;\n    readonly hostPid: number;\n    readonly importBeforeRun: boolean;\n    readonly importTimeoutMs: number;\n    readonly importSilenceMs: number;\n    readonly startTimeoutMs: number;\n    readonly requestTimeoutMs: number;\n    readonly busyTimeoutMs: number;\n    readonly stopGraceMs: number;\n    readonly outputBytes: number;\n    readonly maxLogEntries: number;\n    readonly stream: StreamSettings;\n    readonly hidden: {\n        readonly fps: number;\n        readonly delayMs: number;\n    };\n}',
   },
   {
     name: 'GodotRunStarter',
@@ -11684,7 +11694,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImportOptions',
-    declaration: 'export interface ImportOptions {\n    readonly subprocess: SubprocessRuntime;\n    readonly runtime: ResolvedGodotRuntime;\n    readonly projectDir: string;\n    readonly hostPid: number;\n    readonly timeoutMs: number;\n    readonly graceMs: number;\n    readonly outputBytes: number;\n    readonly signal: AbortSignal;\n}',
+    declaration: 'export interface ImportOptions {\n    readonly subprocess: SubprocessRuntime;\n    readonly runtime: ResolvedGodotRuntime;\n    readonly projectDir: string;\n    readonly hostPid: number;\n    readonly timeoutMs: number;\n    readonly silenceMs: number;\n    readonly graceMs: number;\n    readonly outputBytes: number;\n    readonly signal: AbortSignal;\n}',
   },
   {
     name: 'ImportOutcome',
@@ -12765,6 +12775,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'OtherEngineKind',
     declaration: 'export type OtherEngineKind = Exclude<GodotRuntimeKind, \'libgodot\'>;',
+  },
+  {
+    name: 'OtherNames',
+    declaration: 'export type OtherNames = Readonly<Record<string, readonly string[]>>;',
   },
   {
     name: 'OwnerIdentityRequest',
@@ -15880,7 +15894,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'UnrealHumanResult',
-    declaration: 'export type UnrealHumanResult = {\n    readonly ok: true;\n    readonly character: string;\n    readonly blueprint: string;\n    readonly note?: string;\n    readonly preset?: string;\n} | {\n    readonly ok: true;\n    readonly mesh: string;\n} | {\n    readonly ok: false;\n    readonly reason: string;\n    readonly fallback?: boolean;\n    readonly unsaved?: boolean;\n};',
+    declaration: 'export type UnrealHumanResult = {\n    readonly ok: true;\n    readonly character: string;\n    readonly blueprint: string;\n    readonly note?: string;\n    readonly preset?: string;\n} | {\n    readonly ok: true;\n    readonly mesh: string;\n} | {\n    readonly ok: false;\n    readonly reason: string;\n    readonly fallback?: boolean;\n    readonly unsaved?: boolean;\n    readonly taken?: string;\n};',
   },
   {
     name: 'UnreportedIssues',

@@ -71,7 +71,8 @@ async function connected(
   folder = await mkdtemp(join(tmpdir(), 'dsh-graphics-review-works-'))
   const image = join(folder, 'sheet.png')
   await writeFile(image, await sharp({ create: { width: 64, height: 64, channels: 3, background: '#336699' } }).png().toBuffer())
-  const catalog = new GameToolCatalog(() => [graphicsReviewMcpProvider({ limits: LIMITS, timeoutMs: TIMEOUT_MS, ...host })], () => {})
+  const provider = graphicsReviewMcpProvider({ limits: LIMITS, timeoutMs: TIMEOUT_MS, image: path => Promise.resolve(path), ...host })
+  const catalog = new GameToolCatalog(() => [provider], () => {})
   const [entry] = catalog.tools()
   return (work, kind = 'batch', signal = call.signal) =>
     catalog.run(entry!, { image, kind, work, subject: 'eight props on a neutral stage' }, { ...call, signal })

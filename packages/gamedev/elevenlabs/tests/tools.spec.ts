@@ -99,6 +99,16 @@ describe('elevenlabs_speech', () => {
     }])
   })
 
+  it('takes the line, the voice, and the file under other names, and says which arguments a call without them holds', async () => {
+    const current = await composed()
+    const result = await callTool(current, 'elevenlabs_speech', { line: 'Halt!', voice: 'LvmvHEBEmMJBJw9UuhwO', output_path: 'guard.mp3', speed: '0.9' })
+    expect(result).toMatchObject({ isError: false, value: { path: join(current.work, 'guard.mp3'), voiceId: 'LvmvHEBEmMJBJw9UuhwO' } })
+    expect(current.api.requests[0]?.body).toEqual({ text: 'Halt!', voice_id: 'LvmvHEBEmMJBJw9UuhwO', speed: 0.9, format: 'mp3' })
+    const refused = await callTool(current, 'elevenlabs_speech', { text: 'Halt!', speaker: 'Rhea', file: 'guard2.mp3' })
+    expect(text(refused)).toContain('missing required property "voice_id". elevenlabs_speech has no argument speaker.')
+    expect(current.api.requests).toHaveLength(1)
+  })
+
   it('refuses to overwrite a file before paying for audio, and overwrites it with replace', async () => {
     const current = await composed()
     await mkdir(join(current.work, 'audio'))
@@ -209,6 +219,13 @@ describe('elevenlabs_sound_effect and elevenlabs_music', () => {
     expect(second.isError).toBe(true)
     expect(text(second)).toContain('Another call is making Audio/RAIN.wav now; wait for it, or choose another path.')
     expect(current.api.requests.filter(request => request.path.endsWith('/sound-effects'))).toHaveLength(1)
+  })
+
+  it('takes the piece, its file, and its length under other names', async () => {
+    const current = await composed()
+    const result = await callTool(current, 'elevenlabs_music', { description: 'calm harbor theme', filename: 'harbor.mp3', duration: 20, instrumental: 'true' })
+    expect(result).toMatchObject({ isError: false, value: { path: join(current.work, 'harbor.mp3'), instrumental: true } })
+    expect(current.api.requests[0]?.body).toMatchObject({ prompt: 'calm harbor theme', duration_seconds: 20, instrumental: true })
   })
 
   it('saves music as MP3 only, and takes music from an API that names no model for Music v2.5\'s', async () => {

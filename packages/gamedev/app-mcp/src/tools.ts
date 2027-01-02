@@ -128,6 +128,17 @@ function executeText(reply: z.infer<typeof ExecuteReply>): string {
   return parts.join('\n\n')
 }
 
+/**
+ * The schema of a `timeout_seconds` argument: whole seconds. A call that asks for more than the most, which the schema
+ * names, gets the most.
+ * @param min - the fewest seconds.
+ * @param max - the most seconds.
+ * @returns the optional argument, for the tool to describe.
+ */
+export function timeoutSecondsArgument(min: number, max: number): z.ZodOptional<z.ZodInt> {
+  return z.int().min(min).overwrite(seconds => Math.min(seconds, max)).max(max).optional()
+}
+
 /** The model-facing text of an application's `execute_python` tool. */
 export interface ExecutePythonText {
   /** Application name in the `timeout_seconds` description and in reply errors, such as `Blender`. */
@@ -145,8 +156,8 @@ export interface ExecutePythonText {
  * then `result: <JSON>` unless `result` is null, then `output:` and the printed output, each part
  * one blank line apart, and a fixed notice when there is no part; a raised exception makes it an
  * error result with the failure code `SCRIPT_ERROR`. `timeout_seconds` takes whole seconds from 1 to `maxTimeoutMs` (rounded down, and
- * at least 1), and its description names the `requestTimeoutMs` default in seconds. The code works on the
- * worker's state, so a call after a stop that lost it fails without running (`afterLostState: 'fail'`).
+ * at least 1), which more than that counts as, and its description names the `requestTimeoutMs` default in seconds. The
+ * code works on the worker's state, so a call after a stop that lost it fails without running (`afterLostState: 'fail'`).
  * @param dependencies - worker access, setup notes, and request budgets.
  * @param text - application name, title, and description.
  * @returns the tool.
@@ -162,7 +173,7 @@ export function executePythonTool(dependencies: AppToolDependencies, text: Execu
     description: text.description,
     input: {
       code: z.string().min(1).max(CODE_MAX).describe('Python source to run.'),
-      timeout_seconds: z.int().min(1).max(maxTimeoutSeconds).optional()
+      timeout_seconds: timeoutSecondsArgument(1, maxTimeoutSeconds)
         .describe(`Seconds before ${text.app} is stopped and restarted (default ${String(defaultTimeoutSeconds)}).`),
     },
     async run(args, signal) {

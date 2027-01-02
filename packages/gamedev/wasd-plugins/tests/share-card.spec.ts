@@ -23,10 +23,11 @@ import { SHARE_CARD_ACTION, sharePrompt } from '../src/share-card.ts'
 const EXPLORE = 'https://wasdengine.test/explore'
 const CARD = { action: SHARE_CARD_ACTION, title: 'Share Neon Drift', brief: 'Get a link anyone can play.', details: {} }
 
-/** The Godot plugin as a service of its own fiber; the share card asks nothing of it. */
+/** The Godot plugin as a service of its own fiber; the share card asks nothing of it, and the multiplayer tools a time limit. */
 class FakeGodot extends Service {
   constructor(ctx: Context) { super(ctx, 'godot') }
   exportWeb(): Promise<never> { return Promise.reject(new Error('not used')) }
+  limitAfterStart(seconds: number): number { return seconds * 1000 }
 }
 
 async function compose() {

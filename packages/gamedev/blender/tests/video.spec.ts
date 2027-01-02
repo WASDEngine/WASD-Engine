@@ -116,7 +116,7 @@ describe('arguments', () => {
     expect(schema.safeParse({ output: '/v/devlog.mp4', scenes: [{ shots: [{ color: 'red' }] }] }).success).toBe(false)
     expect(schema.safeParse({ output: '/v/devlog.mp4', scenes: [{ shots: [{ file: '/v/a.mp4', speed: 5 }] }] }).success).toBe(false)
     expect(schema.safeParse({ output: '/v/devlog.mp4', width: 1081, scenes: [{ shots: [{ color: '#000000' }] }] }).success).toBe(false)
-    expect(schema.safeParse({ output: '/v/devlog.mp4', timeout_seconds: 901, scenes: [{ shots: [{ color: '#000000' }] }] }).success).toBe(false)
+    expect(schema.parse({ output: '/v/devlog.mp4', timeout_seconds: 901, scenes: [{ shots: [{ color: '#000000' }] }] })).toMatchObject({ timeout_seconds: 900 })
   })
 
   it('fills in every default and tells each shot\'s kind by its file', () => {

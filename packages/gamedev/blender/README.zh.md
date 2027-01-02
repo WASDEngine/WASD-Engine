@@ -84,8 +84,10 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `maxWorkers` | `4` | 同时运行的 Blender 工作进程上限，每个调用的 Session 一个，取值 1 到 16 |
 | `workerMemoryBytes` | `8,589,934,592`（8 GiB） | 每个 Blender 工作进程所需的电脑物理内存，与 `workerCores` 一起决定电脑的工作进程上限（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；WASDEngine overlay 设为 3 GiB（[进程上限](../../../docs/subsystems/gamedev.zh.md#process-limits)） |
 | `workerCores` | `4` | 每个 Blender 工作进程所需的电脑逻辑处理器数；WASDEngine overlay 设为 2 |
-| `workerIdleTimeoutMs` | `1,800,000` | Session 的 Blender 工作进程在没有调用多长时间后停止，其未保存的场景随之丢失 |
-| `workerReclaimIdleMs` | `120,000` | Session 的 Blender 工作进程没有调用多长时间后，另一个 Session 正在等待工作进程的调用可以占用它；该工作进程随之停止，其未保存的场景丢失 |
+| `workerIdleTimeoutMs` | `1,800,000` | Session 的 Blender 工作进程在没有调用多长时间后保存其场景并停止；该 Session 的下一次调用会[重新打开该场景](#one-blender-session) |
+| `workerReclaimIdleMs` | `120,000` | Session 的 Blender 工作进程没有调用多长时间后，另一个 Session 正在等待工作进程的调用可以占用它；该工作进程随之停止，与 `workerIdleTimeoutMs` 到期时相同 |
+| `keptStateMaxBytes` | `4,294,967,296`（4 GiB） | [已停止的工作进程](#one-blender-session)为各自 Session 的下一次调用保存的场景合计的最大字节数；超出时删除最早的场景，该场景随之丢失；`0` 表示不保留 |
+| `keptStateTimeoutMs` | `60,000` | 工作进程停止之前保存其场景、以及新的工作进程打开该场景各自可用的时间，超过后场景视为丢失 |
 | `addonStore` | `''` | [游戏扩展](../game-addons/README.zh.md)存储目录的绝对路径，每个工作进程以 `WASD_ADDON_STORE` 接收它；为空时 `wasd_addons` 没有可用的扩展。WASDEngine 覆盖层把它设为 `game-addons` 行的 `blenderStore` |
 | `maxScripts` | `4` | 任何电脑上同时运行的[脚本运行](#script-runs)数上限（无论来自哪些调用）：包括 `run_script` 的运行、[`build_models`](#model-builds) 每个模型和每张总览图各一次运行、每次 [`edit_video`](#video-edits) 调用的一次运行，`game_create_human` 每个人物的一次运行，以及[角色](#characters)每次查看 `body` 和每次构建的一次运行；取值 1 到 64；某台电脑的上限可能更低 |
 | `scriptMemoryBytes` | `2,147,483,648`（2 GiB） | 每次脚本运行所需的电脑物理内存：同时运行的数量至多为电脑内存除以此值并四舍五入到整数；`0` 表示不考虑内存，生成[人物](#script-runs)和[角色](#characters)时也是如此 |
@@ -159,7 +161,7 @@ WASD Engine 为 Apple 芯片的 macOS 和 Windows x64 自行构建 Blender 运�
 | `undo` | 无 | 场景恢复到的检查点；已在保留的最早检查点时，错误会写明该检查点 |
 | `close_session` | 无 | Blender 当时是否在运行；它退出调用所属 Session 的 Blender，调用既未传入 `project` 也未传入 `session` 时则退出连接的 agent 共享的那个，对使用它的每个 agent 都是如此，让其他 agent 可以启动一个，下一次调用会启动带默认场景的新 Blender |
 
-`execute_python` 在同一个命名空间中运行代码；该命名空间在调用之间保留已定义的名称，直到 `new_scene` 或 `open_blend` 清除它们，并已导入 `bpy`、`bmesh`、`mathutils`、`math` 与 `json`。工具把打印输出截断为 20,000 个字符（保留开头和结尾），代码运行期间工作进程只保存输出的开头和结尾，少于 60,000 个字符，无论代码打印多少。JSON 超过 50,000 个字符的 `result` 会变成截断预览，其中超出 ±(2^53 − 1) 的整数以其十进制数字字符串返回，超出 Python 转换上限时返回 `<integer of about N digits>`，异常消息截断为 20,000 个字符。`timeout_seconds` 默认为 `requestTimeoutMs`，最大为 `toolCallTimeoutMs` 减去 30 s，两者均以秒计。带 `preview` 时，代码运行且未抛出异常后，工具按给出的 `views`、`objects` 与 `shading`，以每个视角 `executePreviewEdge` 像素（默认 512）渲染 `render_preview` 那样的预览，图像每边至多 `executePreviewMaxEdge` 像素（默认 768），多个视角会缩小到这个尺寸，并把它的文本和图像加入结果；预览失败时代码的结果照常保留，并说明原因，因此 agent 无需第二次调用就能看到改动。agent 会在许多调用中附带预览，而每张图像都留在它的上下文中，因此预览较小；schema 写明它的尺寸，并在需要细看时指向默认每个视角 768 像素的 `render_preview`。
+`execute_python` 在同一个命名空间中运行代码；该命名空间在调用之间保留已定义的名称，直到 `new_scene` 或 `open_blend` 清除它们，并已导入 `bpy`、`bmesh`、`mathutils`、`math`、`json`，以及 `mathutils` 的 `Vector`、`Matrix`、`Euler`、`Quaternion` 与 `Color`。工具把打印输出截断为 20,000 个字符（保留开头和结尾），代码运行期间工作进程只保存输出的开头和结尾，少于 60,000 个字符，无论代码打印多少。JSON 超过 50,000 个字符的 `result` 会变成截断预览，其中超出 ±(2^53 − 1) 的整数以其十进制数字字符串返回，超出 Python 转换上限时返回 `<integer of about N digits>`，异常消息截断为 20,000 个字符。`timeout_seconds` 默认为 `requestTimeoutMs`，最大为 `toolCallTimeoutMs` 减去 30 s，两者均以秒计；要求更长时间的调用（其他工具也一样）得到最大值。带 `preview` 时，代码运行且未抛出异常后，工具按给出的 `views`、`objects` 与 `shading`，以每个视角 `executePreviewEdge` 像素（默认 512）渲染 `render_preview` 那样的预览，图像每边至多 `executePreviewMaxEdge` 像素（默认 768），多个视角会缩小到这个尺寸，并把它的文本和图像加入结果；预览失败时代码的结果照常保留，并说明原因，因此 agent 无需第二次调用就能看到改动。agent 会在许多调用中附带预览，而每张图像都留在它的上下文中，因此预览较小；schema 写明它的尺寸，并在需要细看时指向默认每个视角 768 像素的 `render_preview`。
 
 `export_gltf` 写出当前场景的 +Y 朝上的 glTF 2.0，从不使用 Godot 无法导入的 Draco 压缩。未提供 `apply_modifiers` 时，只有导出对象带有骨架（Armature）以外的修改器才会应用修改器：蒙皮已经包含骨架修改器的形变，而应用网格的修改器会丢弃它的形态键，结果会列出这些网格。`selection` 包含每个指定对象的子对象，隐藏的和不可选的子对象也包括在内，例如在视口中隐藏的 `-col` 碰撞子对象：导出时会显示并选中它们，之后恢复它们的可见性和原来的选择。某个指定对象因所在集合禁用了选择或视口显示而无法选中时，调用失败并说明这一原因。`export_gltf` 与 `export_file` 会先删除 `path` 处已有的文件，Blender 没有写出文件时调用失败（例如只导出相机的 OBJ），因此调用成功后 `path` 处的文件总是这次导出的结果。
 
@@ -168,9 +170,15 @@ WASD Engine 为 Apple 芯片的 macOS 和 Windows x64 自行构建 Blender 运�
 <a id="one-blender-session"></a>
 ### 每个对话一个 Blender 会话
 
-宿主只运行一个 Blender MCP 服务器，该服务器为每个调用它的 Session 运行一个 Blender 工作进程（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）。每个 Session 的工作进程拥有自己的打开场景、`execute_python` 命名空间和一组检查点；同一个 Session 的调用按到达顺序逐个执行，其他 Session 的调用同时执行。通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个工作进程（与 WASD Engine 各 Session 的工作进程分开），除非调用传入 `project`，即游戏项目的文件夹：此时调用在该 agent 在该项目中的 Session 的工作进程中运行，同时传入名称 `session` 时则在其中同名 Session 的工作进程中运行，因此同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）各自保留自己的场景（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。这些状态在调用之间保留，直到 `new_scene` 或 `open_blend` 替换场景、`close_session` 退出 Blender，或工作进程在 `workerIdleTimeoutMs` 内没有调用而停止，或在另一个 Session 的调用等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止。替换场景时也会清除 `execute_python` 的名称，因为保存旧场景某一部分的名称（例如 `scene.render` 或 `mesh.vertices`）会指向已释放的内存：读取它会得到垃圾数据，通过它写入会使 Blender 崩溃。
+宿主只运行一个 Blender MCP 服务器，该服务器为每个调用它的 Session 运行一个 Blender 工作进程（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）。每个 Session 的工作进程拥有自己的打开场景、`execute_python` 命名空间和一组检查点；同一个 Session 的调用按到达顺序逐个执行，其他 Session 的调用同时执行。通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个工作进程（与 WASD Engine 各 Session 的工作进程分开），除非调用传入 `project`，即游戏项目的文件夹：此时调用在该 agent 在该项目中的 Session 的工作进程中运行，同时传入名称 `session` 时则在其中同名 Session 的工作进程中运行，因此同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）各自保留自己的场景（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。这些状态在调用之间保留，直到 `new_scene` 或 `open_blend` 替换场景、`close_session` 退出 Blender，或工作进程停止。若由服务器决定停止（`workerIdleTimeoutMs` 内没有调用、在另一个 Session 的调用等待工作进程时已有 `workerReclaimIdleMs` 没有调用，或为另一个 Session 的工作进程释放内存），场景仍会保留。替换场景时也会清除 `execute_python` 的名称，因为保存旧场景某一部分的名称（例如 `scene.render` 或 `mesh.vertices`）会指向已释放的内存：读取它会得到垃圾数据，通过它写入会使 Blender 崩溃。
 
-Session 的工作进程在其首次工具调用时启动，带有 Blender 的默认场景。崩溃、请求时限到期或正在运行的调用被取消，都会使工作进程停止并丢失未保存的更改。工作进程在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。工作进程在两次调用之间停止时（`workerIdleTimeoutMs` 内没有调用、为其他 Session 正在等待的调用、为释放内存、自行退出，或因正在运行的调用被取消），下一次调用若属于替换场景、读取或展示整个场景、或不使用场景的工具（`new_scene`、`open_blend`、`scene_info`、`render_preview`、`python_api`、`build_models`、`run_script`、`edit_video` 与 `close_session`），会在新的工作进程中执行，其结果以该通知开头；其他工具作用于场景中的内容，其下一次调用不执行，直接以该通知失败，并提示重新打开或重建所需内容，再下一次调用才启动新的工作进程。MCP 服务器本身终止时，Blender 会在大约一秒内结束，即使正处于某次调用之中也是如此，执行的代码所启动的进程也随之结束。请在关键节点保存 `.blend` 文件。`close_session` 在该 Session 先前的调用之后停止它的工作进程，因此等待空闲工作进程的 Session 会立即得到它的位置，而不必等到它已有 `workerReclaimIdleMs` 没有调用（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；指南告诉 agent 用完 Blender 后先保存再调用它，该 Session 的下一次调用会启动新的工作进程，不报告任何通知。
+Session 的工作进程在其首次工具调用时启动，带有 Blender 的默认场景。崩溃、请求时限到期或正在运行的调用被取消，都会使工作进程停止并丢失未保存的更改。工作进程在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。工作进程在两次调用之间停止时（自行退出，或因正在运行的调用被取消），下一次调用若属于替换场景、读取或展示整个场景、或不使用场景的工具（`new_scene`、`open_blend`、`scene_info`、`render_preview`、`python_api`、`build_models`、`run_script`、`edit_video` 与 `close_session`），会在新的工作进程中执行，其结果以该通知开头；其他工具作用于场景中的内容，其下一次调用不执行，直接以该通知失败，并提示重新打开或重建所需内容，再下一次调用才启动新的工作进程。
+
+服务器在两次调用之间停止的工作进程会先保存其场景（[保留状态](../app-mcp/README.zh.md#kept-state)），除非它启动时的默认场景从未被改动。该 Session 的下一次调用（不论哪个工具）会启动一个工作进程，按原样重新打开该场景：有 `.blend` 文件的场景仍使用该文件的路径，该文件保持不变，场景带有文件中尚没有的更改以及相对于该文件链接的内容，从未保存过的场景则仍是从未保存过的场景；绘制过的图像与没有任何对象使用的数据也会保留，而 Blender 默认不把两者写入文件；文件已不存在、或文件位于随进程一起删除的临时文件夹中的图像，由保存的场景自身包含；执行的代码启用过的插件也会重新启用；模型套件对正在制作的模型所记录的内容（例如选项与各形状的名称）同样保留。该结果以相应通知开头，通知列出随进程一起消失的内容：检查点、`execute_python` 定义的名称，以及因 `where` 是函数而丢失的模型色调数量。场景的 `.blend` 文件已不存在，或自场景从中打开或保存到其中以来已有改动时，通知也会说明，因为此时 `save_blend` 会覆盖较新的文件；对未传入 `project` 的连接的 agent，通知还说明该场景可能属于另一个 agent。`undo` 不能退回到重新打开之前：在此之后的第一个检查点出现之前，该工具会失败并说明这一点。
+
+若 Blender 无法在 `keptStateTimeoutMs` 内保存或打开场景，或等待中的场景合计超过 `keptStateMaxBytes`，场景就会丢失，下一次调用得到的告知与工作进程自行退出之后相同。MCP 服务器结束时，没有工作进程保存场景，等待中的场景会被删除，后续调用不会得到告知。
+
+MCP 服务器本身终止时，Blender 会在大约一秒内结束，即使正处于某次调用之中也是如此，执行的代码所启动的进程也随之结束。请在关键节点保存 `.blend` 文件。`close_session` 在该 Session 先前的调用之后停止它的工作进程，因此等待空闲工作进程的 Session 会立即得到它的位置，而不必等到它已有 `workerReclaimIdleMs` 没有调用（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；指南告诉 agent 用完 Blender 后先保存再调用它，该 Session 的下一次调用会启动新的工作进程，不报告任何通知。
 
 <a id="game-add-ons"></a>
 ### 游戏扩展
@@ -208,6 +216,8 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 ### 模型构建
 
 `build_models` 在独立的 Blender 进程中构建一批游戏模型，每个模型来自一个简短的 Python 脚本：它不需要 Session 的工作进程，也从不读取或更改 Session 的场景。脚本以 `from wasd_model import *` 开头，只用本包的库 [`py/wasd_model/`](py/wasd_model/) 制作模型：`box`、`lathe`、`blob`、`blocks` 和 `planks` 等形状，`bevel`、`cut` 和 `dent` 等编辑，23 种 `material` 预设（从 `stone`、`wood` 到 `plastic`、`rubber`；它们烘焙程序化图案，或库在 `textures/` 中附带并按所要求颜色着色的 CC0 照片纹理），用于已下载纹理集的 `pbr`，发光材质，带枢轴点的部件，以及空物体。服务器指令列出大部分函数及其主要参数，[`tests/guide-library.spec.ts`](tests/guide-library.spec.ts) 检查这份列表只列出库的 `def` 行中存在的函数和参数。通过 WASD Engine 的 MCP 服务器连接的 agent 还会在服务器指令之后读到 `wasd_model` 参考：每个公开函数及其全部参数、默认值和文档字符串，由库生成到 [`src/model-reference.ts`](src/model-reference.ts)，并由 [`tests/model-reference.spec.ts`](tests/model-reference.spec.ts) 根据库检查；该 spec 还要求每个文档字符串写出参考开头段落未说明的每个参数。`execute_python` 的代码和 `run_script` 的脚本也能导入该库，库中的 `finish(glb, blend)` 可为 Session 中制作的模型收尾；只要 Session 的场景中仍保留着 Blender 原样创建的默认 Cube，它就不会被算进模型。新场景或打开的文件会让库以默认的 `options()` 重新开始，且没有色调，与每次构建一样；撤销则为进行中的模型保留它们。
+
+库会按本意接受差一点就合适的值，脚本因此不会在这些值上失败。`options` 取最接近的可用纹理尺寸，报告会注明它用哪个尺寸代替了哪个值（4,096 像素的图集会超出一次脚本运行的内存）。`rot` 为 None 或 0 表示不旋转，`at` 为 None 表示原点。形状和材质的部分参数也可以用 Blender、Godot 或库中其他函数对它的叫法传入，例如 `radius`、`segments` 和 `roughness`（`common.py` 中的 `OTHER_ARGUMENTS`），但拒绝可能以弧度表示的 `rotation`：Blender 自己的 `rotation` 用弧度，而 `rot` 用角度；`material` 也接受其种类的其他名称，例如 `rock` 和 `polymer`（`materials.py` 中的 `OTHER_NAMES`）。由整数组成且最大值在 16 到 255 之间的颜色按 sRGB 处理。脚本若把一个材质命名为 `material`，就会遮住同名函数；此时调用这个材质会创建下一个材质。
 
 每个模型是构建驱动脚本 [`py/wasd_build_model.py`](py/wasd_build_model.py) 的一次运行，一次调用的全部模型构成脚本运行的一次调用，因此所有 agent 的调用中的模型按到达顺序共享服务器的运行位置（[脚本运行](#script-runs)）。驱动脚本从空场景开始，以 `__main__` 身份运行脚本，脚本所在的文件夹既是工作目录，也排在 `sys.path` 的最前面，因此同一文件夹中的脚本可以导入共享的 `style.py`；`sys.argv` 被设为脚本、`--` 和该模型的 `args`；然后驱动脚本为模型收尾。`timeout_seconds` 限制每个模型，默认为 `modelTimeoutMs`，即 300 s，首次运行先加载 Blender 的时间另加在此之外（[脚本运行](#script-runs)）；一次调用的模型和总览图都在从调用开始算起的 `toolCallTimeoutMs` 减去 30 s 之内结束：届时仍在运行的模型被停止，尚未开始的模型不再开始，总览图的运行可以使用模型剩下的时间。被取消的调用会停止其运行，并在这些运行结束后返回。
 
@@ -433,7 +443,7 @@ wasd_model (shapes take mat=material):
 - part(ob, pivot, parent=None) empty(name, at, parent=None)
 - options(density=512, tris=None, tile=None): pixels per meter; a triangle budget, shared by visible area (about 6,000 for a creature); a kit piece's repeat, 4 along x or (4, 4) on a grid.
 
-The other tools work on a Blender session, for rigs, animation, and changes to a downloaded model or a .blend: new_scene and open_blend replace the scene, import_file adds to it, scene_info and object_info inspect it, execute_python changes it (wasd_model's finish(glb, blend) finishes an unrigged model), render_preview shows it, render uses a scene camera, python_api checks API names, undo returns to a checkpoint, and save_blend, export_gltf, and export_file write files (unsaved work is lost when Blender restarts). run_script runs other batch jobs in new Blender processes; edit_video cuts clips into a video. Sessions are few: when done, save, then call close_session. build_models uses none.
+The other tools work on a Blender session, for rigs, animation, and changes to a downloaded model or a .blend: new_scene and open_blend replace the scene, import_file adds to it, scene_info and object_info inspect it, execute_python changes it (wasd_model's finish(glb, blend) finishes an unrigged model), render_preview shows it, render uses a scene camera, python_api checks API names, undo returns to a checkpoint, and save_blend, export_gltf, and export_file write files (unsaved work is lost in a crash or timeout). run_script runs other batch jobs in new Blender processes; edit_video cuts clips into a video. Sessions are few: when done, save, then call close_session. build_models uses none.
 ```
 
 #### Token 影响
@@ -452,7 +462,7 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 
 #### Token 影响
 
-该指南约 26,300 个字符：服务器指令约 6,100 个，参考约 19,700 个，会话说明约 500 个。包含它以及每个 Blender 工具第一句说明的 `search_game_tools` 结果约 30,100 个字符，只有 agent 阅读它时才进入该 agent 的对话。
+该指南约 26,900 个字符：服务器指令约 6,100 个，参考约 20,100 个，会话说明约 700 个。包含它以及每个 Blender 工具第一句说明的 `search_game_tools` 结果约 30,700 个字符，只有 agent 阅读它时才进入该 agent 的对话。
 
 #### KV Cache 影响
 
@@ -479,7 +489,7 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 以下限制描述 Blender 工具当前的不足。
 
 - **连接的 agent 除非指明项目，否则共享一个 Blender** — 通过 WASD Engine 的 MCP 服务器连接、调用时既未传入 `project` 也未传入 `session` 的 agent 共用一个打开的场景、Python 命名空间和一组检查点，因此其中一个可能修改或替换另一个的场景，或用 `close_session` 退出它，一次耗时的渲染也会推迟其他 agent 的调用。
-- **空闲的 Session 会丢失场景** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，在另一个 Session 等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止，或在另一个 Session 启动时发现电脑内存不足而停止，未保存的场景随之丢失；该 Session 下一次调用作用于场景的工具时不执行而失败，并说明这一点。
+- **空闲的 Session 会丢失检查点与 Python 名称** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，在另一个 Session 等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止，或在另一个 Session 启动时发现电脑内存不足而停止。它的下一个工作进程会[重新打开场景](#one-blender-session)，但 `undo` 无法退回到这之前，使用先前调用所定义名称的代码需要重新定义它们。
 - **没有窗口** — 工具不提供视口、界面，也不提供窗口或区域截图，需要窗口的操作符会失败；`render_preview` 是查看场景的唯一方式，`render` 需要相机。
 - **脚本运行只持续一次工具调用** — `run_script` 调用会等待其运行结束，所有运行都在 `toolCallTimeoutMs` 减去 30 s（默认 870 s）之内结束；更长的任务需要更大的预算或多次调用。
 - **视频剪辑在一次工具调用内完成** — `edit_video` 在其 `timeout_seconds`（默认 `requestTimeoutMs`，最多 `toolCallTimeoutMs` 减去 30 秒）内渲染；很长或很大的视频可能需要缩小尺寸或分段。
@@ -487,7 +497,7 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 - **模型构建不制作骨骼绑定** — `wasd_model` 库没有骨架和动画，收尾步骤会拒绝已绑定骨骼的模型，因此游戏通过转动部件来让构建出的模型动起来；需要蒙皮的角色由 `game_create_human` 或 `game_create_character` 制作，或者在 Session 中从其 `.blend` 绑定骨骼，再用 `export_gltf` 导出。
 - **角色直立站立** — `game_create_character` 制作有两条腿和两条手臂的人形：不做四足动物、更多手臂或翅膀，也不做手中所持之物，游戏把这些作为单独的模型附到其骨骼上。角色的眼睛和下颌没有骨骼，嘴不能张开。
 - **角色的质量取决于图稿** — 四个视图都看不到的地方（例如两腿之间）取相邻部分的颜色，较深的凹陷（例如兜帽内部）会被封住。图稿每画一次都计入账户用量，构建无法使用的也不例外。
-- **Session 只读到精简列表** — WASD Engine 自己的 Session 读到的是服务器指令，其中的 `wasd_model` 函数列表省略了 `remesh` 与 `simplify`、大部分默认值和部分参数，也不含连接的 agent 读到的参考，因为参考会给每个 Session 的系统提示词增加约 19,500 个字符。
+- **Session 只读到精简列表** — WASD Engine 自己的 Session 读到的是服务器指令，其中的 `wasd_model` 函数列表省略了 `remesh` 与 `simplify`、大部分默认值和部分参数，也不含连接的 agent 读到的参考，因为参考会给每个 Session 的系统提示词增加约 20,100 个字符。
 - **视频剪辑不使用片段自带的声音** — 片段本身的音频会被略去，因为 `godot_record` 不录制声音；游戏音效以 `sounds` 加入。剪辑不支持画中画、分屏或淡入淡出之外的文字动画，字体为 Blender 的 Inter 和 Noto Sans CJK。
 - **Windows 上的脚本运行** — Windows 没有进程组，也不能对运行所监视的管道使用 `poll()`，因此脚本留下继续运行的进程会比该运行存活得更久，在它们让运行的输出保持打开期间，调用会一直等到该运行的时间限制；服务器在运行期间终止时，运行也会继续。
 - **重启会丢失未保存的工作** — 崩溃、`requestTimeoutMs` 或 `timeout_seconds` 到期，或正在运行的调用被取消，都会使工作进程停止；场景、Python 命名空间和检查点随之丢失，新的工作进程以 Blender 默认场景启动。

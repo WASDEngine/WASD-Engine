@@ -2,7 +2,7 @@
  * Unreal prefers a MetaHuman, with optional Epic preparation for stock presets. Blender rigs and exports a MakeHuman
  * character for the automatic fallback and for Godot. A completed GLB remains usable if import fails, and the next call
  * with the same choices imports it without building it again, and says what a stopped call could not say any more. A call
- * for a person that another call with the same choices is making gets that person.
+ * for a person that another call with the same choices made or is making gets that person.
  * @module @deepseek-ai/dsh-game-addons/src/human
  */
 import { readFile, writeFile } from 'node:fs/promises'
@@ -17,8 +17,8 @@ import { GameAddonError } from './errors.ts'
 import { newerThanCatalog, projectRelative } from './manager.ts'
 import { projectEntry, projectFolder } from './paths.ts'
 import {
-  againNote, checkName, importGodot, importUnreal, issueNotes, makeOnce, NAME_RULE, NO_EDITOR, PendingRigs, pendingNote, PEOPLE,
-  peopleProject, sentences, shownPath, type Imported,
+  againNote, checkName, hasAsset, importGodot, importUnreal, issueNotes, makeOnce, NAME_RULE, NameTaken, NO_EDITOR, numberedName,
+  PendingRigs, pendingNote, PEOPLE, peopleProject, readRecord, sentences, shownPath, writeRecord, type Imported, type Made,
 } from './people.ts'
 import type { GameAddonToolHost } from './tools.ts'
 import type { GameAddonBatchInstallResult } from './types.ts'
@@ -60,7 +60,7 @@ const OUTPUT = {
     credit: { type: 'string' },
     creditFile: { type: 'string' },
     addons: { type: 'array', items: { type: 'string' }, description: 'Add-ons that the call added to the project or updated.' },
-    note: { type: 'string', description: 'Appearance limits, changed import settings, how to get a MetaHuman instead, or import work remaining after the rig was saved.' },
+    note: { type: 'string', description: 'Another name than the one asked for, appearance limits, changed import settings, how to get a MetaHuman instead, or import work remaining after the rig was saved.' },
   },
 } as const
 
@@ -171,7 +171,7 @@ async function saveCredit(root: string, path: string, credit: string | undefined
   return { creditFile: projectRelative(root, file) }
 }
 
-/** The finished GLBs that wait for their import. */
+/** The finished GLBs. The same choices make the same person, so their records stay, and the same call finds that person. */
 const pendingHumans = new PendingRigs('human', z.object({
   bones: z.int(), expressions: z.int(), triangles: z.int(), bytes: z.int(),
   credit: z.string().exactOptional(), note: z.string().exactOptional(),
@@ -180,7 +180,8 @@ const pendingHumans = new PendingRigs('human', z.object({
 /** Whether an earlier call built the GLB of that name from the same choices without saying that it is imported. */
 async function isPending(folder: string, spec: HumanSpec): Promise<boolean> {
   const glb = await projectEntry(folder, `${PEOPLE}/${spec.name}.glb`)
-  return glb !== undefined && await pendingHumans.find(folder, spec, glb) !== undefined
+  const found = glb === undefined ? undefined : await pendingHumans.find(folder, spec, glb)
+  return found !== undefined && found.told !== true
 }
 
 /** Build a person with MakeHuman. A GLB that is finished comes back also when the call was stopped by then. */
@@ -215,7 +216,25 @@ function afterRefusal(refused: string | undefined, error: unknown): unknown {
   return new HarnessError(`${refused} ${errorMessage(error)}`, code, { cause: error })
 }
 
+/** The record of the MetaHuman that a call made from `spec`, whose name it has. */
+function metaHumanRecord(spec: HumanSpec): string {
+  return `metahuman-${spec.name}.json`
+}
+
+const MetaHumanValue = z.object({
+  creator: z.literal('metahuman'), quality: z.enum(QUALITY), seed: z.int(), character: z.string(), blueprint: z.string().startsWith('/Game/'),
+  preset: z.string().exactOptional(), note: z.string().exactOptional(),
+})
+
+/** The MetaHuman that an earlier call made from the same choices, while the project has it. */
+async function madeMetaHuman(folder: string, spec: HumanSpec): Promise<HumanValue | undefined> {
+  const { data } = z.object({ spec: z.unknown(), value: MetaHumanValue }).safeParse(await readRecord(folder, metaHumanRecord(spec)))
+  if (data === undefined || JSON.stringify(data.spec) !== JSON.stringify(spec)) return undefined
+  return await hasAsset(folder, data.value.blueprint) ? data.value : undefined
+}
+
 function nativeResult(result: UnrealHumanResult | undefined, spec: HumanSpec): HumanValue {
+  if (result?.ok === false && result.taken !== undefined) throw new NameTaken(`${result.taken} exists`, 'Choose a new name.')
   if (!result?.ok) throw new GameAddonError(result?.reason ?? NO_EDITOR, 'GAME_HUMAN_CREATOR_FAILED')
   if (!('blueprint' in result)) throw new GameAddonError('Creator returned no assembled Blueprint.', 'GAME_HUMAN_CREATOR_FAILED')
   const { character, blueprint, preset, note } = result
@@ -260,7 +279,7 @@ export function humanTool(ctx: Context, host: GameAddonToolHost, connected: bool
     isConcurrencySafe: () => false,
     async execute(args, exec): Promise<HumanValue> {
       const { project, creator = 'auto', preset = 'lead', quality = 'hero', name, seed = crc32(name) >>> 1, gender, age, eyes, hair_color, outfit, metahuman_preset, convert = false } = args
-      const spec: HumanSpec = {
+      const asked: HumanSpec = {
         name, preset, quality, seed,
         ...gender === undefined ? {} : { gender },
         ...age === undefined ? {} : { age },
@@ -269,7 +288,7 @@ export function humanTool(ctx: Context, host: GameAddonToolHost, connected: bool
         ...outfit === undefined ? {} : { outfit },
         ...metahuman_preset === undefined ? {} : { metahuman_preset },
       }
-      validate(spec)
+      validate(asked)
       if (connected && (project === undefined || !isAbsolute(project))) throw new ToolArgsError(['Pass project as an absolute folder.'])
       const { signal } = exec
       const target = await peopleProject(await host.project(project, exec))
@@ -280,24 +299,21 @@ export function humanTool(ctx: Context, host: GameAddonToolHost, connected: bool
       }
       signal.throwIfAborted()
       const { manager } = host
-      let native: HumanSpec | undefined
-      if (engine === 'unreal' && creator !== 'makehuman') {
-        native = {
-          ...metahuman_preset === undefined ? CAST[preset] : {}, ...spec,
-          quality: args.quality === undefined && ctx.get('gameEngines')?.usesMetaHumanCloud() ? 'cinematic' : quality,
-        }
-      }
-      const choices = JSON.stringify([HUMAN_TOOL, native ?? null, requireNative, convert, spec])
-      return await makeOnce(manager, target, name, choices, signal, async () => {
-        let refusal: Extract<UnrealHumanResult, { readonly ok: false }> | undefined
+      // Why there is no MetaHuman. Creator is asked once, also for a person that then gets another name.
+      let refusal: Extract<UnrealHumanResult, { readonly ok: false }> | undefined
+      const make = async (spec: HumanSpec, native: HumanSpec | undefined): Promise<Made<HumanValue>> => {
         // A finished GLB of the same choices only waits for its import.
-        if (native !== undefined && (requireNative || !await isPending(folder, spec))) {
+        if (native !== undefined && refusal === undefined && (requireNative || !await isPending(folder, spec))) {
+          const earlier = await madeMetaHuman(folder, native)
+          if (earlier !== undefined) return { value: earlier, told: () => Promise.resolve() }
           const result = await ctx.serial('game-mcp/unreal-human', folder, native, undefined, convert, signal)
           // An editor with unsaved work finishes the MetaHuman of a call that is stopped, which the same call may wait for.
           if (!result?.ok) signal.throwIfAborted()
           // A failed assembly can leave assets behind. Only retry when the provider permits it.
           if (requireNative || result?.ok || result?.fallback === false) {
-            return { value: nativeResult(result, native), told: () => Promise.resolve() }
+            const value = nativeResult(result, native)
+            await writeRecord(folder, metaHumanRecord(native), { spec: native, value })
+            return { value, told: () => Promise.resolve() }
           }
           refusal = result
         }
@@ -316,6 +332,7 @@ export function humanTool(ctx: Context, host: GameAddonToolHost, connected: bool
         signal.throwIfAborted()
         const { done, mesh, addons = [], notes } = await (async (): Promise<Imported> => {
           if (pending?.mesh !== undefined) return { done: true, mesh: pending.mesh, notes: [] }
+          if (pending?.told === true && engine === 'godot') return { done: true, notes: [] }
           if (engine === 'unreal') return await importUnreal(ctx, folder, spec, path, convert, signal)
           return await importGodotRig(ctx, manager, folder, quality, async (changed) => {
             await pendingHumans.keep(folder, spec, { rig, addons: [...untold, ...changed] })
@@ -335,11 +352,28 @@ export function humanTool(ctx: Context, host: GameAddonToolHost, connected: bool
             ...note === '' ? {} : { note },
           },
           told: async () => {
-            if (done) await pendingHumans.drop(folder, name)
-            else if (changed.length > 0) await pendingHumans.keep(folder, spec, { rig, addons: [] })
+            if (done || changed.length > 0) await pendingHumans.keep(folder, spec, { rig, addons: [], mesh, told: done })
           },
         }
-      })
+      }
+      const nativeQuality = args.quality === undefined && ctx.get('gameEngines')?.usesMetaHumanCloud() ? 'cinematic' : quality
+      const nativeLook = metahuman_preset === undefined ? CAST[preset] : {}
+      let taken: string | undefined
+      for (let number = 1; ; number += 1) {
+        const spec = number === 1 ? asked : { ...asked, name: numberedName(name, number) }
+        const native: HumanSpec | undefined = engine === 'godot' || creator === 'makehuman'
+          ? undefined
+          : { ...nativeLook, ...spec, quality: nativeQuality }
+        const choices = JSON.stringify([HUMAN_TOOL, native ?? null, requireNative, convert, spec])
+        try {
+          const made = await makeOnce(manager, target, spec.name, choices, signal, async () => await make(spec, native))
+          if (taken === undefined) return made
+          return { ...made, note: [`${taken}, so this person is ${spec.name}.`, ...made.note === undefined ? [] : [made.note]].join(' ') }
+        } catch (error) {
+          if (!(error instanceof NameTaken)) throw error
+          taken ??= error.by
+        }
+      }
     },
   })
 }

@@ -133,7 +133,7 @@ export default class GameAddons extends TypertRemoteService {
     dataRoot: z.string().required(),
     blenderStore: z.string().required(),
     guides: z.array(z.string().min(1)).default([]),
-    prepareWaitMs: z.natural().min(1).default(600_000),
+    prepareWaitMs: z.natural().min(1).default(2_400_000),
     resultChars: z.natural().min(1024).default(8192),
     batchChars: z.natural().min(1).default(40_000),
     allowed: z.dict(z.boolean()).default({}).volatile(),

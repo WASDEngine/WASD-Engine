@@ -18,7 +18,7 @@ afterEach(async () => {
 })
 
 function api(overrides: Partial<AmbientCgApiOptions> = {}): AmbientCgApi {
-  return new AmbientCgApi({ apiUrl: fake.url, userAgent: 'WASD Engine', catalogMaxAgeMs: 60_000, fetch: (input, init) => fetch(input, init), now: () => now, ...overrides })
+  return new AmbientCgApi({ apiUrl: fake.url, userAgent: 'WASD Engine', catalogMaxAgeMs: 60_000, fetch: (input, init) => fetch(input, init), wait: () => Promise.resolve(), now: () => now, ...overrides })
 }
 
 /** A failed request as the plugin throws it: its own error, with the kit's request and its HTTP status as the cause. */
@@ -79,7 +79,7 @@ describe('AmbientCgApi', () => {
     fake.listStatus = 503
     expect((await client.search(['wood'], ['material'], 10, 0, signal)).total).toBe(1)
     expect((await client.asset('Wood099', signal))?.id).toBe('Wood099')
-    expect(fake.requests).toHaveLength(3)
+    expect(fake.requests).toHaveLength(5)
     await expect(api().search(['wood'], ['material'], 10, 0, signal)).rejects.toMatchObject(refused('ambientCG answered HTTP 503 for the asset list.', 503))
     fake.listStatus = 429
     await expect(api().asset('Wood099', signal)).rejects.toMatchObject(refused('ambientCG is limiting requests from this computer; try again in 12 seconds.', 429))

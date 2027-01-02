@@ -16,7 +16,9 @@ import type { BigIntStats } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import { defineAppTool, formatBytes, materializePayload, type AppTool, type AppToolDependencies, type AppToolResult } from '@deepseek-ai/dsh-app-mcp'
+import {
+  defineAppTool, formatBytes, materializePayload, timeoutSecondsArgument, type AppTool, type AppToolDependencies, type AppToolResult,
+} from '@deepseek-ai/dsh-app-mcp'
 import { pathArgument } from './paths.ts'
 import type { BlenderScripts, ScriptCallReport } from './scripts.ts'
 
@@ -116,7 +118,7 @@ function editVideoInput(maxTimeoutSeconds: number, defaultTimeoutSeconds: number
     height: z.int().min(320).max(3840).multipleOf(2).optional().describe('Default: 1080; 1080x1920 is vertical.'),
     fps: z.int().min(12).max(60).optional().describe('Default: 30.'),
     draft: z.boolean().optional().describe('Check the edit and show three frames of each shot without rendering.'),
-    timeout_seconds: z.int().min(1).max(maxTimeoutSeconds).optional().describe(`Render time limit (default ${String(defaultTimeoutSeconds)}).`),
+    timeout_seconds: timeoutSecondsArgument(1, maxTimeoutSeconds).describe(`Render time limit (default ${String(defaultTimeoutSeconds)}).`),
   }
 }
 

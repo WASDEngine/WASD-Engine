@@ -85,12 +85,16 @@ const GODOT_PLATFORMS = ['windows', 'macos', 'web', 'android', 'ios']
 
 /**
  * Provide the Godot plugin with the parts that WASD Engine Plugins calls: the look-up of game projects, which finds
- * Godot's, exports that nothing stands in the way of, the ZIP files, and the parts a test gives.
+ * Godot's, exports that nothing stands in the way of, the ZIP files, the time limit of a tool that may import a project
+ * first, and the parts a test gives.
  * @param ctx - the composition.
  * @param parts - the test's stand-ins, such as `exportWeb`.
  */
 function provideGodot(ctx: Context, parts: object): void {
-  ctx.provide('godot', { gameProject: findGodotProject, exportUnavailable: () => Promise.resolve(undefined), writeZip, ...parts } as never)
+  ctx.provide('godot', {
+    gameProject: findGodotProject, exportUnavailable: () => Promise.resolve(undefined), writeZip,
+    limitAfterStart: (seconds: number) => seconds * 1000, ...parts,
+  } as never)
 }
 
 /** The Godot plugin's desktop export, which writes a stand-in for the platform's ZIP file. */

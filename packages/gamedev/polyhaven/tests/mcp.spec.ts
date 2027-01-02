@@ -79,11 +79,11 @@ describe('the Poly Haven tools over WASD Engine\'s MCP server', () => {
     expect(saved).toEqual([])
   }, TIMEOUT)
 
-  it('downloads into the absolute folder the agent names, and refuses a relative one', async () => {
+  it('downloads into the absolute folder the agent names, and refuses a relative one that starts from no known folder', async () => {
     const { client, work } = await connected()
     const relative = await client.callTool({ name: 'polyhaven_download', arguments: { id: 'kiara_8_sunset', directory: 'sky' } })
     expect(relative.isError).toBe(true)
-    expect(text(relative)).toBe('invalid arguments: directory must be an absolute path.')
+    expect(text(relative)).toBe('invalid arguments: WASD Engine cannot tell which folder directory starts from. Pass its absolute path.')
     const directory = join(work, 'game', 'sky')
     const saved = await client.callTool({ name: 'polyhaven_download', arguments: { id: 'kiara_8_sunset', directory, resolution: '2k' } })
     expect(saved.isError).toBeFalsy()

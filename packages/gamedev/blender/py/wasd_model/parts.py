@@ -83,11 +83,18 @@ def empty(name, at, parent=None):
 
 
 def _size(value, choices, what):
-    """``value`` as the int of ``choices`` that it equals, such as 1024 for 1024.0, or a ValueError that names the
-    option ``what``."""
-    if isinstance(value, bool) or value not in choices:
+    """The int of ``choices`` nearest to the option ``what`` by ratio, such as 2048 for 4096, with a note for the report
+    unless it is the same number; a ValueError that names the option when ``value`` is no number above 0."""
+    try:
+        asked = 0.0 if isinstance(value, bool) else float(value)
+    except (TypeError, ValueError):
+        asked = 0.0
+    if not 0 < asked < math.inf:
         raise ValueError(f'options: {what} is one of {", ".join(map(str, choices))}; got {value!r}')
-    return int(value)
+    size = min(choices, key=lambda choice: abs(math.log(choice / asked)))
+    if size != asked:
+        common.NOTES[what] = f'options: {what} is one of {", ".join(map(str, choices))}: took {size} for {asked:g}.'
+    return size
 
 
 class _Unchanged:
@@ -118,6 +125,7 @@ def options(density=UNCHANGED, atlas=UNCHANGED, max_atlas=UNCHANGED, tris=UNCHAN
     for key, value in settings.items():
         if value is UNCHANGED:
             continue
+        common.NOTES.pop(key, None)
         if key == 'density':
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f'options: density is pixels per meter above 0; got {value!r}')

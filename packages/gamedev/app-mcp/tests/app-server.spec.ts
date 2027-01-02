@@ -4,7 +4,9 @@
  * Session behind the definition's tools, setup notes, the tools' budgets,
  * worker starter, options, and stop of their Session's worker, each tool's
  * declaration of what its calls do after a stop that lost the worker's state,
- * the absolute paths its tools get, and the workers' and the starter's shutdown when the client goes away.
+ * the state that an idle worker saves for the next one, the absolute paths its
+ * tools get, and the workers' and the starter's shutdown when the client goes
+ * away.
  */
 import { EventEmitter } from 'node:events'
 import { access, readFile, realpath, writeFile } from 'node:fs/promises'
@@ -153,7 +155,7 @@ function argv(options: JsonObject): string[] {
 const BUDGETS = {
   requestTimeoutMs: 15_000, toolCallTimeoutMs: 75_000, graceMs: 1000, maxLogBytes: 4096, maxWorkers: 4, workerMemoryBytes: 0,
   workerCores: 0, minAvailableMemoryBytes: 0, memoryWaitMs: 0, memoryRecheckMs: 1000, workerIdleTimeoutMs: 600_000,
-  workerReclaimIdleMs: 600_000,
+  workerReclaimIdleMs: 600_000, keptStateMaxBytes: 4 * 1024 ** 3, keptStateTimeoutMs: 60_000,
 }
 
 /** A tool call that names a Session the way the Host's MCP client does. */
@@ -338,6 +340,58 @@ describe('runAppMcpServer', () => {
       + 'unsaved changes) was lost, so this call did not run. Open or rebuild what it needs, then call it again.\n\nError code: WORKER_EXITED')
     expect(refused._meta?.[FAILURE_CODE_META_KEY]).toBe('WORKER_EXITED')
     expect(textOf(await client.callTool(inSession('gamma', 'echo', { text: 'g' })))).toBe('Fake 1.2.3 started for the specs.\n\n{"text":"g"}')
+  }, TIMEOUT)
+
+  it('has an idle worker save its state for the Session\'s next worker, and keeps none when the options allow no bytes', async () => {
+    const shipped = join(await temporaryDirectory('dsh-app-mcp-kept-'), 'shipped-worker.py')
+    await writeFile(shipped, 'print("fake worker")\n')
+    const application: AppMcpServerDefinition<FakeOptions, FakeWorkers> = {
+      ...fakeApplication(pathToFileURL(shipped)),
+      stateKeeping: {
+        save: async (request, directory) => ({ state: await request('save-state', { directory }) as JsonObject, bytes: 1 }),
+        load: async (request, state) => {
+          await request('load-state', state)
+          return `It remembers ${JSON.stringify(await request('recall', {}))} again.`
+        },
+      },
+      tools: dependencies => [
+        defineAppTool({
+          name: 'remember',
+          afterLostState: 'fail',
+          description: 'Remember a value in the worker.',
+          input: { value: z.string() },
+          run: async (args, signal) => ({ text: JSON.stringify([await dependencies.call('remember', { value: args.value }, { signal }), await dependencies.call('pid', {}, { signal })]) }),
+        }),
+        defineAppTool({
+          name: 'recall',
+          afterLostState: 'fail',
+          description: 'Report the remembered value.',
+          input: {},
+          run: async (_args, signal) => ({ text: JSON.stringify(await dependencies.call('recall', {}, { signal })) }),
+        }),
+      ],
+    }
+    const recalled = async (options: JsonObject): Promise<string> => {
+      const io = fakeProcess()
+      const dataRoot = await temporaryDirectory('dsh-app-mcp-kept-')
+      await runAppMcpServer(application, argv({ dataRoot, ...BUDGETS, workerIdleTimeoutMs: 300, greeting: 'the specs', ...options }), io)
+      const client = new Client({ name: 'spec', version: '1.0.0' }, { capabilities: {}, versionNegotiation: { mode: 'auto' } })
+      try {
+        await client.connect(new PipeClientTransport(io.stdout, io.stdin))
+        const [, pid] = JSON.parse(textOf(await client.callTool(inSession('alpha', 'remember', { value: 'a scene' })))) as [unknown, number]
+        await vi.waitFor(() => { expect(isAlive(pid)).toBe(false) }, { timeout: TIMEOUT })
+        return textOf(await client.callTool(inSession('alpha', 'recall')))
+      } finally {
+        await client.close()
+        io.stdin.end()
+        await io.exited
+      }
+    }
+    const stopped = 'The Fake worker of this conversation stopped after 1 second without calls'
+    const [kept, lost] = await Promise.all([recalled({}), recalled({ keptStateMaxBytes: 0 })])
+    expect(kept).toBe(`${stopped}. It remembers "a scene" again.\n\n"a scene"`)
+    expect(lost).toBe(`${stopped}; its state (open files, scene, unsaved changes) was lost, so this call did not run. Open or rebuild what it needs, `
+      + 'then call it again.\n\nError code: WORKER_EXITED')
   }, TIMEOUT)
 
   it('gives a tool absolute paths from the Session\'s working directory, and refuses one that starts from no known folder', async () => {

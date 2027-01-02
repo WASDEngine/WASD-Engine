@@ -56,7 +56,7 @@ it('registers the wasd_blender stdio server with its options and removes it when
       startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 900_000, graceMs: 3000,
       maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 512 * 1024 ** 2,
       memoryWaitMs: 60_000, memoryRecheckMs: 1000, workerIdleTimeoutMs: 1_800_000,
-      workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
+      workerReclaimIdleMs: 120_000, keptStateMaxBytes: 4 * 1024 ** 3, keptStateTimeoutMs: 60_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
       executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
       modelUploads: true,
     })
@@ -156,7 +156,7 @@ it('validates versions, backends, budgets, preview sizes, and the options of bui
     firstStartupTimeoutMs: 180_000, toolCallTimeoutMs: 900_000, requestTimeoutMs: 600_000, graceMs: 3000, maxLogBytes: 65_536,
     maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 512 * 1024 ** 2,
     memoryWaitMs: 60_000, memoryRecheckMs: 1000, workerIdleTimeoutMs: 1_800_000,
-    workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
+    workerReclaimIdleMs: 120_000, keptStateMaxBytes: 4 * 1024 ** 3, keptStateTimeoutMs: 60_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
     executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
     characterDrawings: 3, characterKeepMs: 604_800_000,
     modelUploads: true,

@@ -1,6 +1,8 @@
 """State and mesh helpers that the shapes, edits, materials, parts, and the finishing step share: the model's
 options, the identity of each shape's faces, and moving a mesh's points between object and world space."""
 
+import functools
+import inspect
 import math
 import os
 import shutil
@@ -9,6 +11,7 @@ import zlib
 
 import bmesh
 import bpy
+import mathutils
 import numpy as np
 from mathutils import Euler, Matrix
 
@@ -36,6 +39,9 @@ TINTS = []
 """Tints that the finishing step paints into the color atlas: dicts with the shape ids they cover, color, mask
 function, amount, and the 4x4 matrix that takes a texel's position to where the mask reads it."""
 
+NOTES = {}
+"""Notes for the report of finish() on values of the script that the library replaced, by what each note is about."""
+
 SHAPE = 'wasd_shape'
 """Face attribute that tells which shape made a face: joins keep it, so tints follow the faces they were given to."""
 
@@ -47,15 +53,38 @@ SOFT = 'wasd_soft'
 
 
 def reset():
-    """Forget the options, tints, and counters of the previous model: the driver calls it before each script, and
+    """Forget the options, notes, tints, and counters of the previous model: the driver calls it before each script, and
     ``_forget_model`` after Blender opens a file or starts a new scene."""
     OPT.clear()
     OPT.update(DEFAULTS, name=None)
+    NOTES.clear()
     TINTS.clear()
     SHAPE_NAMES.clear()
     STATE['shape'] = 0
     STATE['order'] = 0
     STATE.pop('tile_from', None)
+
+
+def kept():
+    """What ``restore`` takes to go on with the model in another process that has its scene, as JSON, and how many tints it
+    lacks: those whose ``where`` is a function."""
+    plain = [entry for entry in TINTS if not callable(entry['where'])]
+    tints = [dict(entry, shapes=sorted(entry['shapes']), color=list(entry['color']), matrix=np.asarray(entry['matrix']).tolist())
+             for entry in plain]
+    model = dict(options=dict(OPT), state=dict(STATE), shape_names=list(SHAPE_NAMES.items()), tints=tints, notes=dict(NOTES))
+    return model, len(TINTS) - len(plain)
+
+
+def restore(model):
+    """Go on with the model that ``kept`` of an earlier process returned, whose scene is open."""
+    reset()
+    tile = model['options']['tile']
+    OPT.update(model['options'], tile=None if tile is None else tuple(tile))
+    STATE.update(model['state'])
+    SHAPE_NAMES.update((shape, name) for shape, name in model['shape_names'])
+    TINTS.extend(dict(entry, shapes=set(entry['shapes']), color=tuple(entry['color']), matrix=np.array(entry['matrix']))
+                 for entry in model['tints'])
+    NOTES.update(model['notes'])
 
 
 @bpy.app.handlers.persistent
@@ -82,6 +111,49 @@ def blend_holdings(path):
     with bpy.data.libraries.load(path) as (source, _):
         armatures, actions = list(source.armatures), list(source.actions)
     return armatures, actions
+
+
+OTHER_ARGUMENTS = {
+    'radius': ('r', 'radii'), 'height': ('h',), 'segments': ('sides',), 'segs': ('sides', 'segments'),
+    'location': ('at',), 'rotation': ('rot',), 'material': ('mat',), 'roughness': ('rough',), 'metallic': ('metal',),
+}
+"""Names that Blender, Godot, or another function of the library has for an argument, with the library's own names."""
+
+
+def _in_degrees(value):
+    """Whether ``value``, a ``rotation`` as Blender names it, must be degrees: it turns nothing, or one of its angles is more
+    than a whole turn in radians."""
+    try:
+        largest = max(abs(float(angle)) for angle in ([value] if isinstance(value, (int, float)) else value))
+    except (TypeError, ValueError):
+        # No angles, which the function refuses in its own words.
+        return True
+    return largest == 0 or largest > math.tau
+
+
+def lenient(fn):
+    """``fn``, which also takes an argument by a name of ``OTHER_ARGUMENTS`` where it has none of that name itself, but no
+    ``rotation`` that may be in radians, which Blender's own has."""
+    own = inspect.signature(fn).parameters
+
+    @functools.wraps(fn)
+    def call(*args, **kwargs):
+        for other in [name for name in kwargs if name not in own]:
+            name = next((name for name in OTHER_ARGUMENTS.get(other, ()) if name in own and name not in kwargs), None)
+            if name == 'rot' and not _in_degrees(kwargs[other]):
+                raise ValueError(f'{fn.__name__}: rotation={kwargs[other]!r} may be in radians: pass rot=(x, y, z) in degrees')
+            if name is not None:
+                kwargs[name] = kwargs.pop(other)
+        return fn(*args, **kwargs)
+
+    return call
+
+
+class Color(mathutils.Color):
+    """``mathutils.Color``, which also takes its channels one by one: ``Color(0.5, 0.3, 0.2)``."""
+
+    def __new__(cls, *channels):
+        return super().__new__(cls, *(channels if len(channels) < 2 else [channels[:3]]))
 
 
 def vector(value, length, what):
@@ -111,15 +183,21 @@ def radii3(value, what):
     return out
 
 
+def turn(rot, what):
+    """(x, y, z) degrees from ``rot``, of which None and 0 turn nothing."""
+    if rot is None or (isinstance(rot, (int, float)) and rot == 0):
+        return (0.0, 0.0, 0.0)
+    return vector(rot, 3, f'{what}: rot')
+
+
 def rotation(rot, what='shape'):
     """A 4x4 rotation matrix from (x, y, z) degrees, applied in X, Y, Z order."""
-    rot = vector(rot, 3, f'{what}: rot')
-    return Euler([math.radians(a) for a in rot], 'XYZ').to_matrix().to_4x4()
+    return Euler([math.radians(a) for a in turn(rot, what)], 'XYZ').to_matrix().to_4x4()
 
 
 def place(at, rot, what='shape'):
-    """The matrix that moves a shape built about the origin to ``at`` turned by ``rot``."""
-    return Matrix.Translation(vector(at, 3, f'{what}: at')) @ rotation(rot, what)
+    """The matrix that moves a shape built about the origin to ``at``, the origin when None, turned by ``rot``."""
+    return Matrix.Translation(vector((0, 0, 0) if at is None else at, 3, f'{what}: at')) @ rotation(rot, what)
 
 
 def color(value, what):

@@ -11,7 +11,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { drawWaveformSheet, type WaveformColumns, type WaveformSound } from '@deepseek-ai/dsh-game-audio/audio'
 import { encodePng } from '@deepseek-ai/dsh-game-audio/png'
-import { drawLabel, runSet, textBlocks, writeWhole, type SetOutcome } from '@deepseek-ai/dsh-game-mcp/kit'
+import {
+  drawLabel, OUTPUT_PATH_NAMES, runSet, setCallNames, takesOtherForms, textBlocks, writeWhole, type ArgumentNames, type SetOutcome,
+} from '@deepseek-ai/dsh-game-mcp/kit'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { AudioRequestError, classifyFailure, generateWithin } from './api.ts'
@@ -114,6 +116,21 @@ function nothingMadeCode(outcomes: readonly SetOutcome<MadeSound>[], errors: Rea
   return codes.size === 1 ? only : undefined
 }
 
+/** What agents also call what a sound is and how long it lasts. */
+const DESCRIPTION_NAMES = ['description', 'text', 'sound']
+const LENGTH_NAMES = ['duration', 'seconds', 'length_seconds', 'length']
+
+/** What agents also call the arguments of the tool, and the fields of its items. */
+export const SOUND_EFFECT_NAMES: ArgumentNames = setCallNames({
+  items: ['sounds', 'effects', 'sound_effects'],
+  'items.path': OUTPUT_PATH_NAMES,
+  'items.prompt': DESCRIPTION_NAMES,
+  'items.duration_seconds': LENGTH_NAMES,
+  prompt: DESCRIPTION_NAMES,
+  path: OUTPUT_PATH_NAMES,
+  duration_seconds: LENGTH_NAMES,
+})
+
 /**
  * Build `elevenlabs_sound_effect`.
  * @param host - plugin operations the tool calls, with the limiter its calls share.
@@ -123,7 +140,7 @@ function nothingMadeCode(outcomes: readonly SetOutcome<MadeSound>[], errors: Rea
  */
 export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenLabsToolSurface, making: Set<string>): ToolDefinition {
   let lastSingle: number | undefined
-  return defineTool({
+  return takesOtherForms(defineTool({
     name: 'elevenlabs_sound_effect',
     description: 'Make sound effects with Stable Audio 3 Medium or ElevenLabs SFX v3 and save them as .wav files, best for effects, or .mp3. Make every sound of a set in one call: put each sound in items and the words they share in style. '
       + `The tool makes ${host.maxConcurrent} at a time, cuts the silence at both ends of each .wav, sets every .wav to one loudness, and returns one table of length, loudness, peak, and hits with one picture of the waveforms, so never send one call per sound and do not call audio_review for each file. `
@@ -243,7 +260,7 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
         held.release()
       }
     },
-  })
+  }), SOUND_EFFECT_NAMES)
 }
 
 /**

@@ -14,10 +14,10 @@ import { join } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
-import { runGodotCommand } from './command.ts'
+import { describeTimeout, runGodotCommand } from './command.ts'
 import { GODOT_ERROR } from './errors.ts'
 import { importFailure, type GodotImportOutcome, type ProjectImports } from './imports.ts'
-import { consoleLines, describeExit, formatSeconds, lastLines } from './output.ts'
+import { consoleLines, describeExit, lastLines } from './output.ts'
 import { listProjectFiles, resolveProjectPath, toResPath } from './project.ts'
 import { parseGodotJson } from './protocol.ts'
 import { FAILURE_OUTPUT_LINES } from './run.ts'
@@ -31,6 +31,9 @@ export const CHECK_SCRIPT_LIMIT = 400
  * characters, so a longer list goes to the check in a file, which `wasd_check.gd` reads after `--paths-file`.
  */
 export const CHECK_ARGV_PATH_CHARS = 8000
+
+/** Most paths that name no script and that a check says so of, each in a sentence of its own. */
+const MAX_LEFT_OUT = 10
 
 const MARKER = 'WASD_CHECK '
 
@@ -86,6 +89,8 @@ export interface CheckOptions {
   readonly hostPid: number
   /** Deadline of the check process, and of the import step that {@link checkProject} may run before it. */
   readonly timeoutMs: number
+  /** Longest time in which either may print nothing, such as the line of its next script or file, before it is stopped. */
+  readonly silenceMs: number
   /** Subprocess termination grace. */
   readonly graceMs: number
   /** Collected bytes kept per output stream. */
@@ -134,6 +139,8 @@ export interface CheckReport {
   readonly importWarning?: string
   /** What this Godot cannot run of the project (`csharpNote`), which errors of the scripts may come from. */
   readonly note?: string
+  /** The paths of the request that were not checked, as {@link ScriptSelection} gives them. */
+  readonly leftOut?: readonly string[]
 }
 
 /** The `res://` scripts a check request selects. */
@@ -142,6 +149,11 @@ export interface ScriptSelection {
   readonly paths: readonly string[]
   /** Scripts the request names. */
   readonly total: number
+  /**
+   * Why the check leaves out the request's other paths, which name no script: a sentence for each of the first
+   * {@link MAX_LEFT_OUT}, and how many more there are. Absent when it leaves out none.
+   */
+  readonly leftOut?: readonly string[]
 }
 
 /** The check could not run or ended before reporting every script. Its code is `GODOT_CHECK_FAILED`. */
@@ -163,8 +175,9 @@ export class GodotCheckError extends HarnessError {
  * @param workingDirectory - absolute Session working directory, the base of relative paths.
  * @param paths - files or folders as `res://`, absolute, or relative paths; undefined selects the whole project.
  * @param signal - cancellation.
- * @returns the selected `res://` paths and how many scripts the request names.
- * @throws {GodotCheckError} for a path outside the project, a missing path, or a file that is not a `.gd` script.
+ * @returns the selected `res://` paths, how many scripts the request names, and why it leaves out missing files and
+ *   files that are not `.gd` scripts.
+ * @throws {GodotCheckError} for a path outside the project, and when no path names a script or a folder.
  */
 export async function selectScripts(
   projectDir: string,
@@ -177,27 +190,29 @@ export async function selectScripts(
     return { paths: listed.files.map(file => toResPath(projectDir, file)), total: listed.total }
   }
   const selected = new Set<string>()
+  const leftOut: string[] = []
   let total = 0
   for (const path of paths) {
     const absolute = resolveProjectPath(projectDir, workingDirectory, path)
     if (absolute === undefined) throw new GodotCheckError(`${path} is outside the project ${projectDir}.`)
-    let directory: boolean
-    try {
-      directory = (await stat(absolute)).isDirectory()
-    } catch (error) {
-      throw new GodotCheckError(`${path} does not exist in the project ${projectDir}.`, { cause: error })
-    }
-    if (directory) {
+    const found = await stat(absolute).catch(() => undefined)
+    if (found === undefined) {
+      leftOut.push(`${path} does not exist in the project ${projectDir}.`)
+    } else if (found.isDirectory()) {
       const listed = await listProjectFiles(absolute, '.gd', CHECK_SCRIPT_LIMIT, signal)
       total += listed.total
       for (const file of listed.files) selected.add(toResPath(projectDir, file))
-    } else {
-      if (!absolute.endsWith('.gd')) throw new GodotCheckError(`${path} is not a .gd script.`)
+    } else if (absolute.endsWith('.gd')) {
       total += 1
       selected.add(toResPath(projectDir, absolute))
+    } else {
+      leftOut.push(`${path} is not a .gd script.`)
     }
   }
-  return { paths: [...selected].slice(0, CHECK_SCRIPT_LIMIT), total }
+  const more = leftOut.length - MAX_LEFT_OUT
+  const reasons = more > 0 ? [...leftOut.slice(0, MAX_LEFT_OUT), `${more} more paths name no .gd script.`] : leftOut
+  if (reasons.length > 0 && leftOut.length === paths.length) throw new GodotCheckError(reasons.join(' '))
+  return { paths: [...selected].slice(0, CHECK_SCRIPT_LIMIT), total, ...reasons.length === 0 ? {} : { leftOut: reasons } }
 }
 
 /**
@@ -313,7 +328,7 @@ export async function checkScripts(options: CheckOptions): Promise<CheckedScript
   }
   const missing = options.paths.filter(path => !own.has(path))
   if (missing.length > 0) {
-    const cause = timedOut ? `did not finish within ${formatSeconds(options.timeoutMs)}` : `ended (${describeExit(exit)})`
+    const cause = timedOut ? describeTimeout(outcome, options.timeoutMs) : `ended (${describeExit(exit)})`
     const others = missing.length > 1 ? ` and ${missing.length - 1} more scripts` : ''
     const tail = lastLines(stderr, FAILURE_OUTPUT_LINES) || lastLines(stdout, FAILURE_OUTPUT_LINES)
     throw new GodotCheckError(`The Godot check ${cause} before checking ${missing[0] as string}${others}.${tail === '' ? '' : `\nLast output:\n${tail}`}`)

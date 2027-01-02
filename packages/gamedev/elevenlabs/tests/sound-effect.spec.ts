@@ -483,11 +483,12 @@ describe('the checks before a set\'s first request', () => {
   })
 
   it.each([
-    [{ items: items('a.wav'), prompt: 'a', path: 'a.wav' }, 'Pass items for a set, or prompt, path, and duration_seconds for a single sound.'],
-    [{}, 'Pass items for a set, or prompt, path, and duration_seconds for a single sound.'],
-    [{ prompt: 'a' }, 'Pass items for a set, or prompt, path, and duration_seconds for a single sound.'],
-    [{ prompt: 'a', path: 'a.wav', folder: 'sfx' }, 'folder goes with items, not with prompt and path.'],
-    [{ items: [] }, 'items must hold 1 to 3 sounds; it holds 0.\nNothing was made.'],
+    [{ items: items('a.wav'), prompt: 'a', path: 'a.wav' }, 'Pass items for a set, or prompt and path for a single sound, not both. Words for every '
+      + 'sound of a set go in style, and the folder of its paths in folder.\nNothing was made.'],
+    [{}, 'Pass items for a set, or prompt and path for a single sound.'],
+    [{ prompt: 'a' }, 'Pass path, the file to write, with prompt.'],
+    [{ path: 'a.wav', prompt: '' }, 'Pass prompt, what the sound is, with path.'],
+    [{ items: [] }, 'Pass items for a set, or prompt and path for a single sound.'],
     [{ items: items('a.wav', 'b.wav', 'c.wav', 'd.wav') }, 'items must hold 1 to 3 sounds; it holds 4.\nNothing was made.'],
     [{ items: items('a.wav'), style: 'x'.repeat(1999) }, 'items[0].prompt must be at most 2000 characters with style; it has 2002.\nNothing was made.'],
     [{ prompt: 'x'.repeat(2001), path: 'a.wav', duration_seconds: 1 }, 'prompt must be at most 2000 characters; it has 2001.'],
@@ -499,6 +500,45 @@ describe('the checks before a set\'s first request', () => {
     expect(refused.error?.info).toEqual(REFUSED)
     expect(text(refused)).toContain(message)
     expect(current.api.requests).toEqual([])
+  })
+
+  it('takes the sounds of a set and their fields under other names', async () => {
+    const current = await composed()
+    const sounds = [{ file: 'hit.wav', description: 'heavy steel hit', duration: 1 }, { path: 'coin.wav', text: 'coin pickup', duration_seconds: '0.5' }]
+    const result = await callTool(current, 'elevenlabs_sound_effect', { sounds: JSON.stringify(sounds), folder: 'audio' })
+    expect(result.isError).toBe(false)
+    expect((await readdir(join(current.work, 'audio'))).sort()).toEqual(['coin.wav', 'hit.wav'])
+    expect(current.api.requests.map(request => [request.body.prompt, request.body.duration_seconds]).toSorted())
+      .toEqual([['coin pickup', 0.5], ['heavy steel hit', 1]])
+  })
+
+  it('saves a single sound in the folder that the call names, and takes empty arguments for ones it does not use', async () => {
+    const current = await composed()
+    const inFolder = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'a', path: 'a.wav', folder: 'sfx', items: [], style: '' })
+    expect(valueOf(inFolder).sounds.map(row => row.path)).toEqual([join(current.work, 'sfx', 'a.wav')])
+    const absolute = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'b', path: join(current.work, 'b.wav'), folder: 'sfx' })
+    expect(valueOf(absolute).sounds.map(row => row.path)).toEqual([join(current.work, 'b.wav')])
+    const network = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'a', path: '//server/share/a.wav', folder: 'sfx' })
+    expect(text(network)).toContain('//server/share/a.wav is a network path; pass a path on this computer.')
+    const networkFolder = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'a', path: 'a.wav', folder: '//server/share' })
+    expect(text(networkFolder)).toContain('//server/share is a network path; pass a path on this computer.')
+    const set = await callTool(current, 'elevenlabs_sound_effect', { items: items('c.wav'), prompt: '', path: '', folder: '' })
+    expect(valueOf(set).sounds.map(row => row.path)).toEqual([join(current.work, 'c.wav')])
+  })
+
+  it('starts a res:// path from the Godot project in the working directory, beside a folder too', async () => {
+    const current = await composed()
+    await writeFile(join(current.work, 'project.godot'), '')
+    const single = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'a', path: 'res://audio/a.wav', folder: 'sfx' })
+    expect(valueOf(single).sounds.map(row => [row.file, row.path])).toEqual([['res://audio/a.wav', join(current.work, 'audio', 'a.wav')]])
+    const set = await callTool(current, 'elevenlabs_sound_effect', { folder: 'res://sfx', items: items('b.wav', 'res://audio/c.wav') })
+    expect(valueOf(set).sounds.map(row => row.path)).toEqual([join(current.work, 'sfx', 'b.wav'), join(current.work, 'audio', 'c.wav')])
+  })
+
+  it('makes a set for a call that describes it in an argument that the tool does not have', async () => {
+    const current = await composed()
+    const set = await callTool(current, 'elevenlabs_sound_effect', { description: 'Sounds of a mine', output: 'audio', items: items('a.wav') })
+    expect(valueOf(set).sounds.map(row => row.path)).toEqual([join(current.work, 'a.wav')])
   })
 
   it('lists every file that exists, overwrites them with replace, and refuses a path under a file', async () => {

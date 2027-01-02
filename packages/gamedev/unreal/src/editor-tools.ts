@@ -5,7 +5,7 @@
  */
 import { Buffer } from 'node:buffer'
 import { resolve } from 'node:path'
-import { ATTACHED_IMAGE_SCHEMA, clamp } from '@deepseek-ai/dsh-game-mcp/kit'
+import { ATTACHED_IMAGE_SCHEMA, clamp, takesOtherForms, type OtherNames } from '@deepseek-ai/dsh-game-mcp/kit'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
@@ -451,6 +451,13 @@ function isObject(value: JsonValue): value is { readonly [name: string]: JsonVal
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** What agents also call arguments of these tools, by the tool's name. */
+const OTHER_NAMES: Readonly<Record<string, OtherNames>> = {
+  unreal_tools: { search: ['query', 'keywords'], describe: ['tools', 'tool', 'names', 'name'] },
+  unreal_edit: { calls: ['call', 'steps', 'edits', 'operations', 'actions'] },
+  unreal_python: { code: ['python', 'script', 'source'] },
+}
+
 /**
  * The tools that change a project.
  * @param host - plugin operations.
@@ -675,5 +682,5 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
         return { game: await host.package(project, { configuration: args.configuration ?? 'shipping', folder }, exec.signal) }
       },
     }),
-  ]
+  ].map(definition => takesOtherForms(definition, OTHER_NAMES[definition.name]))
 }

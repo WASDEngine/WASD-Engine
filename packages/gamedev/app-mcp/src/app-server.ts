@@ -8,14 +8,15 @@
  */
 
 import { join } from 'node:path'
+import { absolutePaths, unresolvedPathsText } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { z } from 'zod'
 import { INVALID_ARGS } from './failure-code.ts'
 import { JsonLineWorker, type JsonLineWorkerSpec, type WorkerReady } from './json-line-worker.ts'
+import type { StateKeeping } from './kept-state.ts'
 import { nodeMachine, processLimit, type MachineResources } from './machine.ts'
 import { materializePayload } from './materialize.ts'
 import { failureResult, serveAppMcp, type AppMcpProcess, type AppTool, type AppToolResult } from './mcp-server.ts'
 import { RESULT_RESERVE_MS, TOOL_CALL_RESERVE_MS, decodeServerOptions, type AppServerOptions } from './options.ts'
-import { absolutePaths, unresolvedPathsText } from './path-arguments.ts'
 import { SHARED_SCOPE, WorkerPool, type AppWorkerScope, type WorkerPoolFiles } from './pool.ts'
 import type { WorkerCallOptions } from './supervisor.ts'
 import type { AppToolDependencies } from './tools.ts'
@@ -67,6 +68,11 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
    */
   readonly pathArguments?: readonly string[]
   /**
+   * How a worker that the server stops, such as after `workerIdleTimeoutMs` without calls, saves its state, and how the
+   * Session's next worker loads it. Absent, such a stop loses the state.
+   */
+  readonly stateKeeping?: StateKeeping
+  /**
    * Validate the options that the Host passed.
    * @param value - the decoded options.
    * @returns the typed options.
@@ -97,10 +103,12 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
  * none while the computer has less than `minAvailableMemoryBytes` available, for which a start waits up to
  * `memoryWaitMs` before it fails, and stops a Session's worker after
  * `workerIdleTimeoutMs` without calls, for a waiting call of another Session after `workerReclaimIdleMs` without
- * calls, or when a tool of that Session asks with `stopWorker`; calls that name no Session share one worker. A tool gets
+ * calls, or when a tool of that Session asks with `stopWorker`; calls that name no Session share one worker. With
+ * `stateKeeping`, a worker that the server stops without being asked saves its state first, within `keptStateTimeoutMs`,
+ * and the Session's next worker loads it; the kept states take at most `keptStateMaxBytes`, 0 for none. A tool gets
  * the paths of its `pathArguments` absolute, a relative one from the Session's working directory. Each
  * worker call of a tool call carries the tool's `afterLostState`, and a tool call whose worker call tells the Session
- * about a stop that lost the worker's state starts its result, or its error, with the notice. A
+ * about a stop that lost the worker's state, or that kept it, starts its result, or its error, with the notice. A
  * worker's request budget is `requestTimeoutMs` and its shutdown grace `graceMs`; the pool starts a worker through `workers` on
  * the Session's first call, after copying the worker script with `materializePayload`, and gives it
  * a numbered folder in `<dataRoot>/workers/<pid>/`, the folder of the server process. The pool and the tools get
@@ -144,6 +152,8 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
     maxTimeoutMs,
     callDeadlineMs: options.toolCallTimeoutMs - RESULT_RESERVE_MS,
     closeGraceMs: options.graceMs,
+    keepState: definition.stateKeeping === undefined || options.keptStateMaxBytes === 0 ? undefined
+      : { keeping: definition.stateKeeping, timeoutMs: options.keptStateTimeoutMs, maxBytes: options.keptStateMaxBytes },
     files,
   })
   await pool.prepare()
@@ -199,7 +209,7 @@ function withAbsolutePaths(tool: AppTool<z.ZodRawShape>, names: ReadonlySet<stri
   return {
     ...tool,
     run: async (given, signal) => {
-      const { args, unresolved } = absolutePaths(given, names, folder)
+      const { args, unresolved } = absolutePaths(given, { names }, folder)
       if (unresolved.length > 0) return { text: unresolvedPathsText(unresolved), isError: true, failure: INVALID_ARGS }
       return await tool.run(args, signal)
     },
@@ -207,7 +217,7 @@ function withAbsolutePaths(tool: AppTool<z.ZodRawShape>, names: ReadonlySet<stri
 }
 
 /**
- * A tool whose result, or error result, starts with the notices of stops that lost the worker's state, which its
+ * A tool whose result, or error result, starts with the notices of stops that lost the worker's state or kept it, which its
  * worker calls gather in `notices` as they tell the Session about them; an error result keeps its failure's code.
  * @param tool - the tool of one tool call.
  * @param notices - the notices that the tool call's worker calls hand over.

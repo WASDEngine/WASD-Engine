@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Stats } from 'node:fs'
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, relative, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 
 /** The header that carries the account's token, as the account plugin's request credential names it. */
@@ -98,23 +98,6 @@ export async function readBounded(
  */
 export function isNetworkPath(path: string): boolean {
   return /^[\\/]{2}/u.test(path)
-}
-
-/**
- * The resolver of the files that a plugin's tool calls name: an absolute path as it is, and a relative one inside the
- * calling Session's working directory.
- * @param ctx - the plugin's context, with the working directory service.
- * @returns the resolver.
- */
-export function sessionFiles<A>(ctx: {
-  readonly workingDirectory: { ensure(agent: A, signal: AbortSignal): Promise<string> }
-}): (requested: string, exec: { readonly agent?: A; readonly signal: AbortSignal }) => Promise<string> {
-  return async (requested, exec) => {
-    if (isNetworkPath(requested)) throw new Error(`${requested} is a network path; pass a path on this computer.`)
-    if (isAbsolute(requested)) return requested
-    if (exec.agent === undefined) throw new Error('Pass path as an absolute path.')
-    return resolve(await ctx.workingDirectory.ensure(exec.agent, exec.signal), requested)
-  }
 }
 
 /**

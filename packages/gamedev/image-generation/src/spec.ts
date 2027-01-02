@@ -2,14 +2,17 @@
  * What one `image_generate` call asks for: its parameters as agents read them, and {@link resolveCall}, which turns a
  * call's arguments into the set it makes, with every default applied, every path resolved, and the images it sends
  * read, or refuses the call before any image is paid for. A call passes `items` for a set or `prompt` and `path` for a
- * single image; a single image is a set of one item.
+ * single image, which is a set of one item, and gets a set's picture too when the call says how that looks.
  * @module @deepseek-ai/dsh-image-generation/src/spec
  */
 import { readFile, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { InferArgs, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { kilobytes, namedFileSize, replaceableFile, statOf, type SheetGrid } from '@deepseek-ai/dsh-game-mcp/kit'
-import { IMAGE_ERROR, ImageGenerationError } from './errors.ts'
+import {
+  clamp, kilobytes, namedFileSize, replaceableFile, setCallFile, setCallFileName, setCallRequest, startsItself, statOf, withoutEmpty,
+  type SheetGrid,
+} from '@deepseek-ai/dsh-game-mcp/kit'
+import { refusal } from './errors.ts'
 import { fitForSending, folderImages, MATCH_IMAGE_BYTES, MAX_READ_BYTES, MAX_SENT_TOTAL_BYTES, UnreadableImage } from './files.ts'
 import { setGrid } from './picture.ts'
 import { MAKER } from './reserve.ts'
@@ -32,7 +35,7 @@ export const MAX_IMAGES = 14
 /** Smallest and largest side of a saved file that a call sets with width and height. */
 const SIDE_RANGE = [16, 4096] as const
 
-/** Smallest and largest size of the small copies on the picture of a set. */
+/** Smallest and largest size of the small copies on the picture of a set; another size that a call asks for becomes the nearest. */
 const SMALL_RANGE = [16, 128] as const
 
 /** The pixels of each resolution, which its images have at any shape. */
@@ -51,8 +54,8 @@ export const EDGE_SENTENCE = 'The subject touches no edge of the image.'
 export const MATCH_SENTENCE = 'The first image is another image of this set. Match its art style, line weight, lighting, and framing exactly, '
   + 'and show a different subject.'
 
-/** The parameters that only a set takes. */
-const SET_PARAMETERS = ['match_first', 'sheet', 'sheet_small', 'sheet_color'] as const
+/** The parameters of a set's picture. */
+const SHEET_PARAMETERS = ['sheet', 'sheet_small', 'sheet_color'] as const
 
 /** How the parameters that name files read to one surface's callers. */
 export interface ParameterTexts {
@@ -229,7 +232,7 @@ export interface SheetSpec {
 
 /** What one call makes, every default applied. */
 export interface CallSpec {
-  /** `set` for a call with items, `single` for one with prompt and path. */
+  /** `set` for a call with items or with a parameter of a set's picture, `single` for any other with prompt and path. */
   readonly form: 'set' | 'single'
   readonly items: readonly ItemSpec[]
   /** Whether the first item is made alone and sent with the others as the style to match. */
@@ -264,7 +267,7 @@ export interface ResolveHost {
 
 /** Refuse the call before any image is paid for. */
 function refuse(message: string): never {
-  throw new ImageGenerationError(message, IMAGE_ERROR.refused)
+  throw refusal(message)
 }
 
 /**
@@ -447,29 +450,20 @@ function sheetName(folder: string): string {
   return name === '' ? 'images' : name
 }
 
-/** The requested images of a call before defaults: a set's items, or the single image. */
+/** The requested images of a call before defaults: a set's items, or the image that prompt and path describe. */
 function requestedItems(args: ImageArgs, maxItems: number): { readonly form: 'set' | 'single'; readonly items: readonly RequestedItem[] } {
-  const asSet = args.items !== undefined && args.prompt === undefined && args.path === undefined
-  const asSingle = args.items === undefined && args.prompt !== undefined && args.path !== undefined
-  if (!asSet && !asSingle) refuse('Pass items for a set, or prompt and path for a single image.')
-  if (args.items === undefined) {
-    const setOnly = SET_PARAMETERS.filter(name => args[name] !== undefined)
-    if (setOnly.length > 0) refuse(`${setOnly.join(', ')} ${setOnly.length === 1 ? 'goes' : 'go'} with items, not with prompt and path.`)
-    const { folder, path = '', prompt = '' } = args
-    return { form: 'single', items: [{ path: folder === undefined || isAbsolute(path) ? path : join(folder, path), prompt }] }
-  }
-  if (args.items.length < 1 || args.items.length > maxItems) refuse(`items must hold 1 to ${String(maxItems)} images; it holds ${String(args.items.length)}.`)
-  return { form: 'set', items: args.items }
+  const request = setCallRequest<RequestedItem>(args, 'image', maxItems, refusal)
+  if ('items' in request) return { form: 'set', items: request.items }
+  return { form: SHEET_PARAMETERS.some(name => args[name] !== undefined) ? 'set' : 'single', items: [request] }
 }
 
 /** One item's settings with the call's own as defaults, and the prompt as sent; refuses what does not fit. */
-function itemSettings(args: ImageArgs, requested: RequestedItem, index: number, form: 'set' | 'single', matchFirst: boolean) {
-  const own: ItemSettings = form === 'set' ? requested : {}
-  const named = form === 'set' ? `items[${String(index)}]` : undefined
+function itemSettings(args: ImageArgs, own: RequestedItem, index: number, matchFirst: boolean) {
+  const named = args.items === undefined ? undefined : `items[${String(index)}]`
   const about = named === undefined ? '' : `${named}: `
-  const format = FORMATS[extname(requested.path).toLowerCase()]
+  const format = FORMATS[extname(own.path).toLowerCase()]
   if (format === undefined) refuse(`${named === undefined ? '' : `${named}.`}path must end in .png, .jpg, .jpeg, or .webp; it names the file type.`)
-  const prompt = requested.prompt.trim()
+  const prompt = own.prompt.trim()
   if (prompt === '') refuse(named === undefined ? 'prompt must not be empty.' : `${named} has no prompt.`)
   const transparent = own.transparent ?? args.transparent ?? false
   if (transparent && format === 'jpeg') refuse(`${about}transparent needs a .png or .webp path.`)
@@ -597,35 +591,35 @@ function pictureGrid(items: readonly ItemSpec[], small: number | undefined, enla
  * exists that the call may not replace, and that the images of each request, with the first image of a `match_first`
  * set, stay within what one request sends. Two paths name one file when they differ only in `.`, `..`, or repeated
  * separators, or, on macOS and Windows, in case.
- * @param args - the call's arguments, valid against {@link imageParameters}.
+ * @param given - the call's arguments, valid against {@link imageParameters}; an empty text or list, or a `sheet_small`
+ * of 0, counts as not passed.
  * @param host - the plugin's limits and the resolver of named files.
  * @param exec - the call.
  * @returns the call's set.
  * @throws ImageGenerationError with code `IMAGE_REFUSED`, or the resolver's Error for a network path, when the call
  * cannot run.
  */
-export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: ToolRunContext): Promise<CallSpec> {
+export async function resolveCall(given: ImageArgs, host: ResolveHost, exec: ToolRunContext): Promise<CallSpec> {
+  const { sheet_small: askedSmall = 0, ...others } = withoutEmpty<ImageArgs>(given)
+  const small = askedSmall > 0 ? clamp(askedSmall, ...SMALL_RANGE) : undefined
+  const args: ImageArgs = small === undefined ? others : { ...others, sheet_small: small }
   const { form, items: requested } = requestedItems(args, host.maxItems)
   const matchFirst = args.match_first ?? false
   checkSettings(args, '')
-  for (const [index, item] of form === 'set' ? requested.entries() : []) checkSettings(item, `items[${String(index)}].`)
-  const settings = requested.map((item, index) => itemSettings(args, item, index, form, matchFirst))
+  for (const [index, item] of requested.entries()) checkSettings(item, `items[${String(index)}].`)
+  const settings = requested.map((item, index) => itemSettings(args, item, index, matchFirst))
   const asked = args.aspect_ratio === undefined ? undefined : askedAspectRatio(args.aspect_ratio, '')
   const itemsAsked = requested.map(({ aspect_ratio: own }, index) => own === undefined ? asked : askedAspectRatio(own, `items[${String(index)}].`))
-  const small = args.sheet_small
-  if (small !== undefined && (small < SMALL_RANGE[0] || small > SMALL_RANGE[1])) {
-    refuse(`sheet_small must be an integer from ${String(SMALL_RANGE[0])} to ${String(SMALL_RANGE[1])}.`)
-  }
   const color = args.sheet_color === undefined ? undefined : parseColor(args.sheet_color)
   if (args.sheet_color !== undefined && color === undefined) refuse('sheet_color must be a color as #rrggbb, such as #20242c.')
   const sheetNamed = args.sheet === undefined ? undefined : sheetFile(args.sheet)
 
   // Paths: the folder, then each item's file, absolute.
-  const folder = form === 'single' || args.folder === undefined ? undefined : await host.file(args.folder, exec)
+  const file = async (path: string): Promise<string> => await host.file(path, exec)
+  const folder = args.folder === undefined ? undefined : await file(args.folder)
   const paths: string[] = []
-  for (const item of requested) {
-    paths.push(folder === undefined || isAbsolute(item.path) ? await host.file(item.path, exec) : join(folder, item.path))
-  }
+  for (const item of requested) paths.push(await setCallFile(folder, item.path, file))
+  const names = requested.map(item => form === 'single' ? setCallFileName(args.folder, item.path) : item.path)
   const seen = new Map<string, number>()
   for (const [index, path] of paths.entries()) {
     const key = fileKey(path)
@@ -633,17 +627,17 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
     if (earlier !== undefined) refuse(`items[${String(earlier)}] and items[${String(index)}] name the same file.`)
     seen.set(key, index)
   }
-  const sheetPath = form === 'set' && sheetNamed !== undefined ? await host.file(sheetNamed, exec) : undefined
+  const sheetPath = form === 'set' && sheetNamed !== undefined ? await file(sheetNamed) : undefined
   if (sheetPath !== undefined) {
     const same = seen.get(fileKey(sheetPath))
-    if (same !== undefined) refuse(`sheet names the same file as items[${String(same)}].`)
+    if (same !== undefined) refuse(`sheet names the same file as ${args.items === undefined ? 'path' : `items[${String(same)}]`}.`)
     if (await statOf(sheetPath) !== undefined) refuse(`sheet exists: ${sheetNamed ?? sheetPath}. Pass another name.`)
   }
 
   // Files that the call may not replace.
   const existing: string[] = []
   for (const [index, path] of paths.entries()) {
-    const name = requested[index]?.path ?? path
+    const name = names[index] ?? path
     const replace = settings[index]?.replace ?? false
     if (form === 'single') {
       await replaceableFile(path, name, replace, MAKER)
@@ -694,13 +688,12 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
       refuse(`${setting.named === undefined ? 'The images' : `The images of ${setting.named}`} come to ${kilobytes(total)}, more than the `
         + `${String(room / (1024 * 1024))} MB one request sends${beside ? ' beside the first image' : ''}; pass fewer or smaller images.`)
     }
-    const itemOwn: ItemSettings = form === 'set' ? item : {}
     const first = images[0] === undefined ? undefined : sent.get(images[0])
     const aspectRatio = itemsAsked[index]
       ?? (setting.frame !== undefined ? closestAspectRatio(setting.frame.width, setting.frame.height) : undefined)
       ?? (matchFirst && index > 0 ? items[0]?.aspectRatio : undefined)
       ?? (first === undefined ? '1:1' : closestAspectRatio(first.width, first.height))
-    let size = itemOwn.size ?? args.size ?? '1K'
+    let size = item.size ?? args.size ?? '1K'
     if (setting.frame !== undefined) {
       const fits = sizeFor(setting.frame.width, setting.frame.height, aspectRatio)
       if (fits === undefined) {
@@ -709,11 +702,9 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
       }
       if (IMAGE_SIZES.indexOf(fits) > IMAGE_SIZES.indexOf(size)) size = fits
     }
-    const listed = form === 'single'
-      ? item.path
-      : (folder !== undefined && !isAbsolute(item.path) ? item.path.split(/[\\/]+/u).join('/') : undefined)
-        ?? (listFolder === undefined ? undefined : relativeWithin(listFolder, path))
-        ?? path
+    let listed = names[index] ?? item.path
+    if (form === 'set' && folder !== undefined && !startsItself(item.path)) listed = item.path.split(/[\\/]+/u).join('/')
+    else if (form === 'set') listed = (listFolder === undefined ? undefined : relativeWithin(listFolder, path)) ?? path
     items.push({
       index, number: index + 1, listed, path, format: setting.format, prompt: setting.prompt, images, aspectRatio, size,
       transparent: setting.transparent, replace: setting.replace, frame: setting.frame,

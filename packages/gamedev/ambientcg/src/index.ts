@@ -12,7 +12,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-game-mcp'
-import { downloadFolders, sessionPreviews } from '@deepseek-ai/dsh-game-mcp/kit'
+import { downloadFolders, nodeDownloadHost, sessionPreviews } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {} from '@deepseek-ai/dsh-llm'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-tools'
@@ -72,6 +72,7 @@ export function apply(ctx: Context, config: Config): void {
     userAgent: config.userAgent,
     catalogMaxAgeMs: config.catalogMaxAgeMs,
     fetch: (input, init) => fetch(input, init),
+    wait: (milliseconds, signal) => nodeDownloadHost.wait(milliseconds, signal),
     now: () => Date.now(),
   })
   const folder = downloadFolders(ctx, AMBIENTCG_ERRORS)

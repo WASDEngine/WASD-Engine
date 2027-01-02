@@ -18,6 +18,15 @@ export const PATH_ARGUMENTS: readonly string[] = [
   'script', 'glb', 'blend', 'sheet', 'sheet_with', 'path', 'file', 'narration', 'output',
 ]
 
+/** By the tool's name, those of {@link PATH_ARGUMENTS} whose files the tool only reads. */
+export const READ_PATH_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
+  open_blend: ['path'],
+  import_file: ['path'],
+  run_script: ['script', 'blend'],
+  build_models: ['script', 'sheet_with'],
+  edit_video: ['file', 'narration'],
+}
+
 /** A path, never the contents of the file it names, which agents pass at times. */
 function path(): z.ZodString {
   return z.string().min(1).max(PATH_MAX)

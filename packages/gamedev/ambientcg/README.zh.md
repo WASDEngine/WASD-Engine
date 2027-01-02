@@ -58,13 +58,13 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | 材质、贴花、图集 | `jpg`（默认）或 `png` | 压缩包中除 DirectX 法线贴图 `NormalDX` 外的全部贴图：`Color`、`NormalGL`、`Roughness`，以及素材具有的 `Metalness`、`AmbientOcclusion`、`Displacement`、`Opacity` 等；`maps` 可指定要取的贴图 |
 | HDRI | `exr` | 全景图 `HDR`；`maps` 可以指定 `TONEMAPPED`，即它的 JPEG |
 
-`maps` 接受 API 的名称（`color`、`normal`、`roughness`、`ambient-occlusion`）、文件中的名称（`NormalGL`、`NormalDX`）或常见的其他名称（`albedo`、`ao`、`metallic`、`height`、`alpha`）；`normal` 指 OpenGL 法线贴图，Godot 与 Blender 读取的就是它。下载会取得所指定的贴图中素材具有的那些，并在结果中写明其余的；如果素材缺少调用指定的全部贴图，调用会在下载任何内容之前被拒绝。没有 `resolution` 时，下载使用 `1k`；该格式没有 `1k` 时使用最小的分辨率。超过 `maxDownloadBytes` 的压缩包在取得之前失败，并说明其大小。
+`maps` 接受 API 的名称（`color`、`normal`、`roughness`、`ambient-occlusion`）、文件中的名称（`NormalGL`、`NormalDX`）或常见的其他名称（`albedo`、`ao`、`metallic`、`height`、`alpha`）；`normal` 指 OpenGL 法线贴图，Godot 与 Blender 读取的就是它。工具也接受 agent 为其参数使用的[其他名称](../game-mcp/README.zh.md#relative-paths-of-a-call)，例如以 `asset_id` 或 `name` 代表 `id`，以 `folder` 代表 `directory`。下载会取得所指定的贴图中素材具有的那些，并在结果中写明其余的；如果素材缺少调用指定的全部贴图，调用会在下载任何内容之前被拒绝。没有 `resolution` 时，下载使用 `1k`；该格式没有 `1k` 时使用最小的分辨率。超过 `maxDownloadBytes` 的压缩包在取得之前失败，并说明其大小。
 
 ambientCG 把每种分辨率作为一个 ZIP 压缩包提供，其中还有供其他程序使用的材质文件和一张预览图。一次下载把压缩包取到临时文件夹，按素材列表校验其大小，按 ambientCG 文件主机给出的值校验其 SHA-1 摘要，读取压缩包的目录，只解出贴图图片，每张图片都按目录中的 CRC-32 校验；之后删除临时文件夹。一次下载要么写入全部图片，要么一张也不写入。失败或取消的下载一张也不写入，它创建的文件夹在本插件没有其他正在运行的下载使用后、仍为空时会被删除，因此无论本插件的多次失败下载以何种顺序结束，都不会留下文件夹；跨进程时成立的保证见 [kit](../game-mcp/README.zh.md#helpers-for-game-tool-plugins)。已在原位且内容相同的图片不会再次写入；内容不同的图片，例如用户编辑过的纹理，会在写入任何内容之前中止下载，除非 `replace` 为 true。插件记住它读过的每个压缩包的目录，因此图片全部在原位的重复下载不会取得任何内容。
 
 工具预期的每个失败都是一个 `AmbientCgError`，其代码说明下一步怎么做，因此工具结果会记录类名和代码：`AMBIENTCG_ASSET_NOT_FOUND`；`AMBIENTCG_FILES_NOT_FOUND`，表示素材缺少所指定的格式或分辨率，或缺少调用指定的全部贴图；`AMBIENTCG_TOO_LARGE`；`AMBIENTCG_ALREADY_EXISTS`；`AMBIENTCG_DOWNLOAD_CORRUPT`，也用于数据无法解压的图片；`AMBIENTCG_STALE_LISTING`，表示压缩包已与素材列表不符；`AMBIENTCG_DISK_FAILED`，表示磁盘无法创建、读取、写入或移动某个文件夹、压缩包的临时副本或某张图片，消息中写明文件和错误代码；以及 `AMBIENTCG_REQUEST_FAILED`，其 `cause` 保留请求的 HTTP 状态码。[`src/errors.ts`](src/errors.ts) 给出每个代码的含义。违反参数 schema 无法表达的规则的参数，例如格式错误的 id 或超出范围的 `limit`，以 `ToolArgsError`（`INVALID_ARGS`）失败；工作目录服务报告它自己的失败；被取消的调用以其取消结束。
 
-通过 WASD Engine 的 MCP 服务器连接的 agent 在提供方 `ambientcg` 下使用这些工具，不需要会话：`ambientcg_search` 与 `ambientcg_asset` 标记为只读，预览图以 ambientCG 发送的字节跟在结果文本之后，是 JPEG，或者对于没有 JPEG 缩略图的素材是 PNG，`ambientcg_download` 要求 `directory` 为绝对路径。
+通过 WASD Engine 的 MCP 服务器连接的 agent 在提供方 `ambientcg` 下使用这些工具，不需要会话：`ambientcg_search` 与 `ambientcg_asset` 标记为只读，预览图以 ambientCG 发送的字节跟在结果文本之后，是 JPEG，或者对于没有 JPEG 缩略图的素材是 PNG，`ambientcg_download` 要求 `directory` 为绝对路径，或为[从该 agent 的游戏项目开始](../game-mcp/README.zh.md#relative-paths-of-a-call)的路径。
 
 在 Godot 游戏中，`wasd-materials` 扩展的 `WasdSurface.from_folder()` 用下载的文件夹生成材质，`WasdSurface.cutout()` 用带 `Opacity` 图片的文件夹生成镂空材质；`wasd-look` 的 `WasdLook3D.panorama` 接受 HDRI 的 `.exr`。
 
@@ -87,7 +87,7 @@ ambientCG 的素材采用 CC0 许可，游戏可以使用它们，包括商业�
 
 插件读取 API 的两个端点，并从它们给出的 URL 下载压缩包。`GET /assets?q=<words>&type=<kinds>&limit=<n>&offset=<n>&include=<fields>` 返回包含每个词的素材中的一页，按受欢迎程度从高到低，并给出匹配数量；`GET /assets?id=<id>&type=<kinds>` 返回一个素材；`GET /categories` 返回分类及其素材数量。每一页以其 URL 为键保留在内存中，最多 64 页，每个素材以其 id 为键，最多 2,048 个，保留 `catalogMaxAgeMs`；刷新失败时用上一次读到的内容作答。素材的 `downloads` 给出它的压缩包；插件提供其中以分辨率命名的 ZIP 文件，表面带图片格式（`1K-JPG`），HDRI 不带（`1K`），并略去动画贴花和 Substance 压缩包。其他种类的素材，例如 Substance 材质、3D 模型和地形，不会列出。
 
-下载 URL 会重定向到 ambientCG 的文件主机。游戏工具 kit 中共用的客户端（[`asset-library.ts`](../game-mcp/src/asset-library.ts)）只访问所配置 `apiUrl` 的主机（使用其协议）以及 `ambientcg.com` 和 `struffelproductions.com` 的 HTTPS 主机，并自行跟随最多五次重定向，每次都只到这样的主机，因此素材列表和重定向都不会把请求发往别处。JSON 响应最多读取 64 MiB，预览图最多 8 MiB，HTTP 429 会变成说明何时重试的消息，重定向到格式错误的地址或者响应到达途中连接中断，都会变成说明什么也没有保存的失败请求。kit 还包含两类调用方的预览图、连接的 agent 调用的工具，以及要么全部写入要么一个也不写入的文件写入，Poly Haven 插件与本插件共用它们。
+下载 URL 会重定向到 ambientCG 的文件主机。游戏工具 kit 中共用的客户端（[`asset-library.ts`](../game-mcp/src/asset-library.ts)）只访问所配置 `apiUrl` 的主机（使用其协议）以及 `ambientcg.com` 和 `struffelproductions.com` 的 HTTPS 主机，并自行跟随最多五次重定向，每次都只到这样的主机，因此素材列表和重定向都不会把请求发往别处。没有到达主机的请求，或主机以 5xx 状态作答的请求，会在 3 秒后再发送一次。JSON 响应最多读取 64 MiB，预览图最多 8 MiB，HTTP 429 会变成说明何时重试的消息，重定向到格式错误的地址或者响应到达途中连接中断，都会变成说明什么也没有保存的失败请求。kit 还包含两类调用方的预览图、连接的 agent 调用的工具，以及要么全部写入要么一个也不写入的文件写入，Poly Haven 插件与本插件共用它们。
 
 压缩包把每张图片命名为 `<id>_<archive>_<Map>.<extension>`，例如 `Bricks097_1K-JPG_Color.jpg`。插件取压缩包根目录下名称以素材 id 开头、以 `_<Map>` 加图片扩展名结尾、两者之间只有字母、数字、`-` 和 `_` 的文件，因此预览图 `<id>.png` 以及 `.blend`、`.usdc`、`.mtlx` 和 `.tres` 文件永远不会写入。名称只有大小写不同的两张图片在 macOS 和 Windows 的磁盘上是同一个文件，它们会在写入任何内容之前中止下载。当压缩包的大小与素材列表不符时，例如 ambientCG 更新了该素材之后，下载会中止，忘掉该素材和该压缩包的目录，并要求再调用一次，以读取新的列表。
 

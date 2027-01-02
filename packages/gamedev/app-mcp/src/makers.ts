@@ -11,10 +11,10 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { absolutePaths } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {} from '@deepseek-ai/dsh-llm'
 import type { TOOL_ABORTED_BEFORE_DISPATCH, ToolDispatchExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { absolutePaths } from './path-arguments.ts'
 
 /** The error code of a call that ended before its tool ran; the plugin loads none of the tools package's values. */
 const ABORTED_BEFORE_DISPATCH: typeof TOOL_ABORTED_BEFORE_DISPATCH = 'ABORTED_BEFORE_DISPATCH'
@@ -88,7 +88,7 @@ async function sessionModel(ctx: Context, exec: ToolDispatchExecution): Promise<
 function completedArguments(ctx: Context, exec: ToolDispatchExecution, names: ReadonlySet<string>): unknown {
   const { agent, arguments: args } = exec
   if (agent === undefined || typeof args !== 'object' || args === null) return args
-  return absolutePaths(args, names, ctx.get('workingDirectory')?.get(agent.session)).args
+  return absolutePaths(args, { names }, ctx.get('workingDirectory')?.get(agent.session)).args
 }
 
 /**

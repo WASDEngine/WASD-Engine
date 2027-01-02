@@ -7,7 +7,9 @@
  * the wait for a free place in arrival order with its bound, cancellation, and close, the call deadline that bounds a
  * call's waits and its worker's start, the places of scopes whose worker is not running, the place that a waiting call
  * takes from the least recently used scope whose worker has had no call for the reclaim time, the memory check before a
- * start and the wait for memory, close, and the cleanup of folders that exited processes left behind.
+ * start and the wait for memory, the states that stopped workers save for their scopes' next ones, with the saves and
+ * loads that fail or are cancelled and the limit of their bytes, close, and the cleanup of folders that exited processes
+ * left behind.
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -15,6 +17,7 @@ import { access, mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { JsonLineWorker } from '../src/json-line-worker.ts'
+import type { StateKeeping } from '../src/kept-state.ts'
 import { SHARED_SCOPE, WorkerPool, type AppWorkerScope, type WorkerPoolOptions } from '../src/pool.ts'
 import { untilTurn } from '../src/supervisor.ts'
 import { isAlive, temporaryDirectory, workerError, workerSpec } from './harness.ts'
@@ -32,6 +35,21 @@ const MAX_TIMEOUT_MS = 30_000
 /** The start of the notice of a scope whose place a waiting call took. */
 const RECLAIMED = new RegExp('^The Fake worker of this conversation was stopped after \\d+ seconds? without calls to make room for '
   + 'another conversation; ', 'u')
+
+/** Saves and loads what a fake worker was told to remember; each saved state counts as 100 bytes. */
+const KEEPING: StateKeeping = {
+  save: async (request, directory) => {
+    const state = await request('save-state', { directory }) as { path: string } | null
+    return state === null ? undefined : { state, bytes: 100 }
+  },
+  load: async (request, state) => {
+    await request('load-state', state)
+    return 'What it remembered is there again.'
+  },
+}
+
+/** Keeps the states of a pool's workers, as many as 250 bytes hold: two. */
+const KEEP_STATE = { keeping: KEEPING, timeoutMs: 10_000, maxBytes: 250 }
 
 interface Pooled {
   readonly pool: WorkerPool
@@ -281,6 +299,156 @@ describe('WorkerPool', () => {
       code: 'WORKER_EXITED', message: `The Fake worker of this conversation stopped after 1 second without calls; ${DID_NOT_RUN}`,
     })
     expect(await pool.call('session:a', 'echo', { fresh: true })).toEqual({ fresh: true })
+  })
+
+  it('has a worker save its state before the idle stop, and the scope\'s next worker load it, which the next call is told', async () => {
+    const { pool, root } = await pooled({ idleTimeoutMs: 300, keepState: KEEP_STATE })
+    const first = await pidOf(pool, 'session:a')
+    await pool.call('session:a', 'remember', { value: 'a red cube' })
+    await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    // A call that works on the state runs, unlike after a stop that lost it.
+    const notices: string[] = []
+    const onLostState = (notice: string): void => { notices.push(notice) }
+    expect(await pool.call('session:a', 'recall', {}, { afterLostState: 'fail', onLostState })).toBe('a red cube')
+    expect(await pidOf(pool, 'session:a')).not.toBe(first)
+    await pool.call('session:a', 'echo', {}, { onLostState })
+    expect(notices).toEqual(['The Fake worker of this conversation stopped after 1 second without calls. What it remembered is there again.'])
+    expect((await readdir(join(root, String(process.pid)))).filter(name => name.startsWith('state-'))).toEqual([])
+  })
+
+  it.each([['session:a', false], [SHARED_SCOPE, true]])('tells the load of the state kept for %s whether several agents share it', async (scope, shared) => {
+    const owners: unknown[] = []
+    const { pool } = await pooled({
+      idleTimeoutMs: 300,
+      keepState: { ...KEEP_STATE, keeping: { ...KEEPING, load: async (request, state, owner) => {
+        owners.push(owner)
+        return await KEEPING.load(request, state, owner)
+      } } },
+    })
+    const first = await pidOf(pool, scope)
+    await pool.call(scope, 'remember', { value: 'a red cube' })
+    await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    expect(await pool.call(scope, 'recall', {})).toBe('a red cube')
+    expect(owners).toEqual([{ shared }])
+  })
+
+  it('runs the next call in a fresh worker without a notice when the stopped one had nothing to save', async () => {
+    const { pool } = await pooled({ idleTimeoutMs: 300, keepState: KEEP_STATE })
+    const first = await pidOf(pool, 'session:a')
+    await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    const onLostState = vi.fn()
+    expect(Number(await pool.call('session:a', 'pid', {}, { onLostState }))).not.toBe(first)
+    expect(onLostState).not.toHaveBeenCalled()
+  })
+
+  it('keeps the states of two scopes that take turns on one worker, and has a call wait for the save of its scope', async () => {
+    const release = Promise.withResolvers<undefined>()
+    const saves: string[] = []
+    const { pool } = await pooled({
+      maxWorkers: 1, reclaimIdleMs: 200,
+      keepState: { ...KEEP_STATE, keeping: { ...KEEPING, save: async (request, directory) => {
+        saves.push(directory)
+        if (saves.length === 1) await release.promise
+        return await KEEPING.save(request, directory)
+      } } },
+    })
+    await pool.call('session:a', 'remember', { value: 'of a' })
+    const b = pool.call('session:b', 'remember', { value: 'of b' })
+    await vi.waitFor(() => { expect(saves).toHaveLength(1) })
+    const a = pool.call('session:a', 'recall', {})
+    const cancelled = new Error('cancelled while the state was saved')
+    await expect(pool.call('session:a', 'recall', {}, { signal: AbortSignal.abort(cancelled) })).rejects.toBe(cancelled)
+    release.resolve(undefined)
+    await b
+    expect(await a).toBe('of a')
+    expect(await pool.call('session:b', 'recall', {})).toBe('of b')
+  })
+
+  it.each([
+    ['saved', { save: async (request) => { await request('crash', { code: 3 }); return undefined } }, 'its state could not be saved first (fake worker: exited with code 3 while handling "crash")'],
+    ['saved in time', { save: async (request) => { await request('sleep', { ms: 60_000 }); return undefined } }, 'its state could not be saved first (fake worker: did not answer "sleep" within 300 ms, so it was stopped)'],
+    ['loaded', { load: async (request) => { await request('fail', { message: 'the file is broken' }); return '' } }, 'the state that it saved first could not be loaded (ValueError: the file is broken)'],
+  ] satisfies [string, Partial<StateKeeping>, string][])('tells the scope that the state was lost when it could not be %s, and why', async (_how, keeping, cause) => {
+    const { pool } = await pooled({ idleTimeoutMs: 300, keepState: { ...KEEP_STATE, timeoutMs: 300, keeping: { ...KEEPING, ...keeping } } })
+    for (const scope of ['session:a', 'session:b']) {
+      const first = await pidOf(pool, scope)
+      await pool.call(scope, 'remember', { value: 'a red cube' })
+      await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    }
+    const stop = `The Fake worker of this conversation stopped after 1 second without calls, and ${cause}`
+    expect(await workerError(pool.call('session:a', 'recall', {}))).toMatchObject({ code: 'WORKER_EXITED', message: `${stop}; ${DID_NOT_RUN}` })
+    expect(await pool.call('session:a', 'recall', {})).toBeNull()
+    expect((await runAfterStop(pool, 'session:b')).notices).toEqual([`${stop}; ${LOST}`])
+  })
+
+  it('leaves the state to the next call when the load is cancelled or the worker that was to load it did not start', async () => {
+    let available = 2000
+    let slow = true
+    const loading = Promise.withResolvers<undefined>()
+    const { pool } = await pooled({
+      maxWorkers: 1, idleTimeoutMs: 300, minAvailableMemoryBytes: 1000, availableMemory: () => available,
+      keepState: { ...KEEP_STATE, keeping: { ...KEEPING, load: async (request, state, owner) => {
+        loading.resolve(undefined)
+        if (slow) await request('sleep', { ms: 60_000 })
+        return await KEEPING.load(request, state, owner)
+      } } },
+    })
+    const first = await pidOf(pool, 'session:a')
+    await pool.call('session:a', 'remember', { value: 'a red cube' })
+    await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    const cancellation = new AbortController()
+    const cancelled = new Error('the user cancelled the call')
+    const refused = pool.call('session:a', 'recall', {}, { signal: cancellation.signal })
+    await loading.promise
+    cancellation.abort(cancelled)
+    await expect(refused).rejects.toBe(cancelled)
+    slow = false
+    available = 500
+    expect((await workerError(pool.call('session:a', 'recall', {}))).code).toBe('LOW_MEMORY')
+    available = 2000
+    // Another scope takes the place that the scope still held without a worker.
+    await pidOf(pool, 'session:b')
+    expect(await pool.call('session:a', 'recall', {})).toBe('a red cube')
+  })
+
+  it('deletes the oldest kept states beyond the limit of their bytes, and a state whose scope asks to stop its worker', async () => {
+    const { pool, root } = await pooled({ idleTimeoutMs: 300, keepState: KEEP_STATE })
+    for (const scope of ['session:a', 'session:b', 'session:c']) {
+      const pid = await pidOf(pool, scope)
+      await pool.call(scope, 'remember', { value: scope })
+      await vi.waitFor(() => { expect(isAlive(pid)).toBe(false) }, { timeout: 10_000 })
+    }
+    const states = async (): Promise<number> => (await readdir(join(root, String(process.pid)))).filter(name => name.startsWith('state-')).length
+    await vi.waitFor(async () => { expect(await states()).toBe(2) })
+    expect(await workerError(pool.call('session:a', 'recall', {}))).toMatchObject({
+      message: `The Fake worker of this conversation stopped after 1 second without calls; ${DID_NOT_RUN}`,
+    })
+    // The stop is not one of the worker that a call sent along with it starts.
+    const [stopped, fresh] = await Promise.all([pool.stopWorker('session:b'), pidOf(pool, 'session:b')])
+    expect(stopped).toBe(false)
+    expect(await states()).toBe(1)
+    expect(await pool.call('session:b', 'recall', {})).toBeNull()
+    expect(await pidOf(pool, 'session:b')).toBe(fresh)
+    expect(await pool.call('session:c', 'recall', {})).toBe('session:c')
+  })
+
+  it('ends a save and deletes the kept states when it closes', async () => {
+    const saving = Promise.withResolvers<undefined>()
+    const { pool, root } = await pooled({
+      idleTimeoutMs: 300,
+      keepState: { ...KEEP_STATE, keeping: { ...KEEPING, save: async (request, directory) => {
+        saving.resolve(undefined)
+        await request('sleep', { ms: 60_000 })
+        return await KEEPING.save(request, directory)
+      } } },
+    })
+    const pid = await pidOf(pool, 'session:a')
+    await saving.promise
+    const waiting = workerError(pool.call('session:a', 'recall', {}))
+    await pool.close()
+    expect(await waiting).toMatchObject({ code: 'WORKER_EXITED', message: 'The Fake server is shutting down.' })
+    expect(isAlive(pid)).toBe(false)
+    expect(await exists(join(root, String(process.pid)))).toBe(false)
   })
 
   it('keeps a worker while calls keep coming within the idle timeout', async () => {

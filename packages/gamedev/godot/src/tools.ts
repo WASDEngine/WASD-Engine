@@ -35,6 +35,11 @@ export interface GodotToolHost {
   /** Whether agent runs use the Dummy audio driver unless the call says otherwise. */
   readonly agentRunsMuted: boolean
   /**
+   * Longest time in milliseconds that the start of a game may take: its waits for a run slot and for memory, its import,
+   * and the game's own start.
+   */
+  readonly startLimitMs: number
+  /**
    * Record the Session's running game to a video file through a WASD Engine window, which encodes it.
    * @param agent - calling Session.
    * @param run - the running game.

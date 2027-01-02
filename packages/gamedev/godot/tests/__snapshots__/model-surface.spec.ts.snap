@@ -122,17 +122,7 @@ exports[`pins godot_play's description and the descriptions of its parameters an
                     "type": "integer",
                   },
                   "kind": {
-                    "description": "Event kind.",
-                    "enum": [
-                      "key",
-                      "text",
-                      "mouse_button",
-                      "mouse_motion",
-                      "action",
-                      "joy_button",
-                      "joy_axis",
-                      "wait",
-                    ],
+                    "description": "key, text, mouse_button, mouse_motion, action, joy_button, joy_axis, or wait.",
                     "type": "string",
                   },
                   "meta": {

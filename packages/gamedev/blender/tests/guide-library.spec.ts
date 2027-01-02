@@ -91,7 +91,7 @@ describe('the Blender guide and the wasd_model library', () => {
       'join', 'lathe', 'limb', 'material', 'options', 'paint', 'part', 'pbr', 'planks', 'remesh', 'rock', 'scatter', 'shade', 'simplify',
       'smooth', 'smoothstep', 'sphere', 'tint', 'tube', 'tufts', 'warp',
     ])
-    expect(library.functions.get('material')?.parameters).toEqual(['kind', 'color', 'color2', 'scale', 'wear', 'dirt', 'rough', 'bump', 'axis', 'name'])
+    expect(library.functions.get('material')?.parameters).toEqual(['kind', 'color', 'color2', 'scale', 'wear', 'dirt', 'rough', 'bump', 'axis', 'name', 'metal'])
     expect(library.functions.get('options')?.parameters).toEqual(['density', 'atlas', 'max_atlas', 'tris', 'tile', 'ao', 'glow_size', 'cull'])
     expect(library.kinds).toContain('stone')
     expect(library.glowKinds).toEqual(['embers', 'flat'])

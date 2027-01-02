@@ -59,7 +59,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | 纹理 | `jpg`、`png` 或 `exr` 贴图；带贴图的 `gltf`、`blend` 或 `mtlx` 材质 | `jpg` 贴图：除名称以 `nor_dx` 结尾的 DirectX 法线贴图外的全部贴图；`maps` 可指定其他贴图 |
 | 模型 | 带缓冲区和纹理的 `gltf`、`fbx`、`blend` 或 `usd` | `gltf` |
 
-`maps` 接受 Poly Haven 的名称（`Diffuse`、`nor_gl`、`Rough`、`AO`、`arm`），不区分大小写，也接受常见的其他名称（`color`、`albedo`、`normal`、`roughness`、`metalness`、`height`）；`normal` 指 OpenGL 法线贴图，Godot 与 Blender 读取的就是它。下载会取得所指定的贴图中该纹理在这种格式和分辨率下具有的那些，并在结果中写明其余的；一张都没有时则失败。
+`maps` 接受 Poly Haven 的名称（`Diffuse`、`nor_gl`、`Rough`、`AO`、`arm`），不区分大小写，也接受常见的其他名称（`color`、`albedo`、`normal`、`roughness`、`metalness`、`height`）；`normal` 指 OpenGL 法线贴图，Godot 与 Blender 读取的就是它。工具也接受 agent 为其参数使用的[其他名称](../game-mcp/README.zh.md#relative-paths-of-a-call)，例如以 `asset_id` 或 `name` 代表 `id`，以 `folder` 代表 `directory`。下载会取得所指定的贴图中该纹理在这种格式和分辨率下具有的那些，并在结果中写明其余的；一张都没有时则失败。
 
 没有 `resolution` 时，下载使用 `1k`；该格式没有 `1k` 时使用最小的分辨率。超过 `maxDownloadBytes` 的下载在写入任何内容之前失败，并说明其大小。
 
@@ -67,7 +67,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 工具预期的每个失败都是一个 `PolyHavenError`，其代码说明下一步怎么做，因此工具结果会记录类名和代码：`POLYHAVEN_ASSET_NOT_FOUND`，也用于 Poly Haven 列出却没有文件的素材；`POLYHAVEN_FILES_NOT_FOUND`，表示素材缺少所指定的格式或分辨率，或缺少调用指定的全部贴图；`POLYHAVEN_TOO_LARGE`；`POLYHAVEN_ALREADY_EXISTS`；`POLYHAVEN_DOWNLOAD_CORRUPT`；`POLYHAVEN_DISK_FAILED`，表示磁盘无法创建、读取、写入或移动某个文件夹或文件，消息中写明文件和错误代码；以及 `POLYHAVEN_REQUEST_FAILED`，其 `cause` 保留请求的 HTTP 状态码。[`src/errors.ts`](src/errors.ts) 给出每个代码的含义。违反参数 schema 无法表达的规则的参数，例如格式错误的 id、超出范围的 `limit`，或者与没有贴图的格式一起给出的 `maps`，以 `ToolArgsError`（`INVALID_ARGS`）失败；工作目录服务报告它自己的失败；被取消的调用以其取消结束。
 
-通过 WASD Engine 的 MCP 服务器连接的 agent 在提供方 `polyhaven` 下使用这些工具，不需要会话：`polyhaven_search` 与 `polyhaven_asset` 标记为只读，预览图以 JPEG 字节的形式跟在结果文本之后，`polyhaven_download` 要求 `directory` 为绝对路径。服务器指令中提供方的那一行要求 agent 在制作素材之前先到这里查找；它的指南要求在制作或生成天空、贴图或模型之前先到这里查找，并下载符合游戏美术风格的素材。
+通过 WASD Engine 的 MCP 服务器连接的 agent 在提供方 `polyhaven` 下使用这些工具，不需要会话：`polyhaven_search` 与 `polyhaven_asset` 标记为只读，预览图以 JPEG 字节的形式跟在结果文本之后，`polyhaven_download` 要求 `directory` 为绝对路径，或为[从该 agent 的游戏项目开始](../game-mcp/README.zh.md#relative-paths-of-a-call)的路径。服务器指令中提供方的那一行要求 agent 在制作素材之前先到这里查找；它的指南要求在制作或生成天空、贴图或模型之前先到这里查找，并下载符合游戏美术风格的素材。
 
 ### Poly Haven 的条款
 
@@ -86,7 +86,7 @@ Poly Haven 的素材采用 CC0 许可，游戏可以使用它们，包括商业�
 <details>
 <summary>实现细节——点击展开</summary>
 
-插件读取 API 的三个端点，并从它们给出的 URL 下载文件。`GET /assets?type=all` 返回全部素材，2,400 个素材约 2.5 MB；列表在内存中保留 `catalogMaxAgeMs`，刷新失败时用上一次读取的列表作答。`GET /search?q=<query>&t=<type>` 按排序返回全部匹配的 id；插件把这些 id 与列表对应起来，丢弃列表中没有的 id，然后按分类过滤并分页。`GET /files/<id>` 按组（一种贴图、一种格式或 `hdri`）、分辨率和格式返回素材的文件，每个文件都带有 URL、大小、MD5 摘要和它引用的文件；不在第三层的条目，例如 HDRI 的单张色调映射图像，会被略去，引用无法全部读取的文件也会被略去。JSON 响应最多读取 64 MiB，预览图最多 8 MiB。插件只访问所配置 `apiUrl` 的主机（使用其协议）以及 `polyhaven.com` 和 `polyhaven.org` 的 HTTPS 主机，并自行跟随最多五次重定向，每次都只到这样的主机，因此文件树和重定向都不会把请求发往别处。HTTP 429 会变成说明何时重试的消息，重定向到格式错误的地址或者响应到达途中连接中断，都会变成说明什么也没有保存的失败请求。这些请求、两类调用方的预览图、连接的 agent 调用的工具，以及要么全部写入要么一个也不写入的文件写入，都来自游戏工具 kit（[`asset-library.ts`](../game-mcp/src/asset-library.ts)），ambientCG 插件与本插件共用它。
+插件读取 API 的三个端点，并从它们给出的 URL 下载文件。`GET /assets?type=all` 返回全部素材，2,400 个素材约 2.5 MB；列表在内存中保留 `catalogMaxAgeMs`，刷新失败时用上一次读取的列表作答。`GET /search?q=<query>&t=<type>` 按排序返回全部匹配的 id；插件把这些 id 与列表对应起来，丢弃列表中没有的 id，然后按分类过滤并分页；搜索无法到达或以 5xx 状态作答时，插件自行按关键词对列表排序。`GET /files/<id>` 按组（一种贴图、一种格式或 `hdri`）、分辨率和格式返回素材的文件，每个文件都带有 URL、大小、MD5 摘要和它引用的文件；不在第三层的条目，例如 HDRI 的单张色调映射图像，会被略去，引用无法全部读取的文件也会被略去。JSON 响应最多读取 64 MiB，预览图最多 8 MiB。插件只访问所配置 `apiUrl` 的主机（使用其协议）以及 `polyhaven.com` 和 `polyhaven.org` 的 HTTPS 主机，并自行跟随最多五次重定向，每次都只到这样的主机，因此文件树和重定向都不会把请求发往别处。没有到达主机的请求，或主机以 5xx 状态作答的请求，会在 3 秒后再发送一次。HTTP 429 会变成说明何时重试的消息，重定向到格式错误的地址或者响应到达途中连接中断，都会变成说明什么也没有保存的失败请求。这些请求、两类调用方的预览图、连接的 agent 调用的工具，以及要么全部写入要么一个也不写入的文件写入，都来自游戏工具 kit（[`asset-library.ts`](../game-mcp/src/asset-library.ts)），ambientCG 插件与本插件共用它。
 
 | 文件 | 作用 |
 |---|---|

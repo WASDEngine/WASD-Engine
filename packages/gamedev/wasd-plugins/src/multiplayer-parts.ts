@@ -20,8 +20,8 @@ export const MAX_LOBBY_PLAYERS = 16
 /** Most players one dedicated server may name in the add-on's configuration. */
 export const MAX_SERVER_PLAYERS = 500
 
-/** Time limit of one `wasd_multiplayer_test` call, its instances' start, run, and stop included. */
-export const TEST_TIMEOUT_MS = 5 * 60_000
+/** The longest time that the instances of one `wasd_multiplayer_test` call take to start, run, and stop, in seconds. */
+export const TEST_SECONDS = 5 * 60
 
 /** A required string field. */
 export const STRING = { type: 'string', required: true } as const

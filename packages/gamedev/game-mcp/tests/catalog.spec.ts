@@ -6,7 +6,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { describe, expect, it, vi } from 'vitest'
 import { CALL_TOOL, CREATE_PROJECT_TOOL, GameToolCatalog, SEARCH_TOOL } from '../src/catalog.ts'
-import type { GameMcpCall, GameMcpProvider, GameMcpProviderStatus, GameMcpTool, GameMcpToolResult } from '../src/provider.ts'
+import type { GameMcpCall, GameMcpProvider, GameMcpProviderStatus, GameMcpTool, GameMcpToolResult, JsonObject } from '../src/provider.ts'
 import { MAIN_ENGINE, OTHER_ENGINE } from './engines.ts'
 
 function echoDefinition(name = 'echo'): ToolDefinition {
@@ -308,6 +308,14 @@ describe('GameToolCatalog.run', () => {
     }, { text: 'hi' }, call())
     expect(result).toEqual({ content: [{ type: 'text', text: 'echo: session-1' }] })
     expect(execute).toHaveBeenCalledWith({ text: 'hi!' }, expect.objectContaining({ name: 'echo', agent, arguments: { text: 'hi!' } }))
+  })
+
+  it('prepares a call with the arguments under their own names, whichever its agent gave them', async () => {
+    const prepare = vi.fn((args: JsonObject) => Promise.resolve({ args }))
+    const tool = { name: 'alpha_echo', definition: echoDefinition(), otherNames: { text: ['message'] }, prepare }
+    const result = await new GameToolCatalog(() => [], () => {}).run({ provider: provider('alpha', []), tool }, { message: 'hi' }, call())
+    expect(result).toEqual({ content: [{ type: 'text', text: 'echo: hi' }] })
+    expect(prepare).toHaveBeenCalledWith({ text: 'hi' }, expect.anything())
   })
 
   it('turns argument, preparation, and tool failures into error results', async () => {

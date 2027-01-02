@@ -18,7 +18,7 @@ afterEach(async () => {
 })
 
 function api(overrides: Partial<PolyHavenApiOptions> = {}): PolyHavenApi {
-  return new PolyHavenApi({ apiUrl: fake.url, userAgent: 'WASD Engine', catalogMaxAgeMs: 60_000, fetch: (input, init) => fetch(input, init), now: () => now, ...overrides })
+  return new PolyHavenApi({ apiUrl: fake.url, userAgent: 'WASD Engine', catalogMaxAgeMs: 60_000, fetch: (input, init) => fetch(input, init), wait: () => Promise.resolve(), now: () => now, ...overrides })
 }
 
 /** A failed request as the plugin throws it: its own error, with the kit's request and its HTTP status as the cause. */
@@ -58,7 +58,7 @@ describe('PolyHavenApi', () => {
     now += 1
     fake.listStatus = 503
     expect((await client.assets(signal)).size).toBe(3)
-    expect(fake.requests).toHaveLength(2)
+    expect(fake.requests).toHaveLength(3)
     await expect(api().assets(signal)).rejects.toMatchObject(refused('Poly Haven answered HTTP 503 for the asset list.', 503))
   })
 
@@ -69,6 +69,7 @@ describe('PolyHavenApi', () => {
     expect(fake.requests.map(request => request.url)).toEqual(['/search?q=wooden+chair&t=models', '/search?q=rock&t=all'])
     fake.searchStatus = 503
     expect(await client.search('rock', undefined, signal)).toBeUndefined()
+    expect(await api({ fetch: () => Promise.reject(new TypeError('fetch failed')) }).search('rock', undefined, signal)).toBeUndefined()
     fake.searchStatus = 429
     await expect(client.search('rock', undefined, signal)).rejects.toMatchObject(refused('Poly Haven is limiting requests from this computer; try again in 12 seconds.', 429))
   })

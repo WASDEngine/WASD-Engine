@@ -97,16 +97,16 @@ describe('the 3D model tool over WASD Engine\'s MCP server', () => {
     expect(api.requests[0]?.body).toMatchObject({ height: 2 })
   }, TIMEOUT)
 
-  it('refuses relative paths, and every call while WASD Engine is signed out', async () => {
+  it('starts relative paths from the game project that holds the call\'s absolute ones, refuses them without one, and refuses every call while WASD Engine is signed out', async () => {
     const { client, api, account, work } = await connected()
     const image = join(work, 'golem.png')
     await writeFile(image, await cutout().png().toBuffer())
     const relativeImage = await client.callTool({ name: 'model_generate', arguments: { image: 'golem.png', path: join(work, 'golem.glb') } })
     expect(relativeImage.isError).toBe(true)
-    expect(text(relativeImage)).toContain('image must be an absolute path.')
+    expect(text(relativeImage)).toBe('WASD Engine cannot tell which folder image starts from. Pass its absolute path.')
     const relativePath = await client.callTool({ name: 'model_generate', arguments: { image, path: 'golem.glb' } })
     expect(relativePath.isError).toBe(true)
-    expect(text(relativePath)).toContain('path must be an absolute path.')
+    expect(text(relativePath)).toBe('WASD Engine cannot tell which folder path starts from. Pass its absolute path.')
     account.signedIn = false
     const signedOut = await client.callTool({ name: 'model_generate', arguments: { image, path: join(work, 'golem.glb') } })
     expect(signedOut.isError).toBe(true)

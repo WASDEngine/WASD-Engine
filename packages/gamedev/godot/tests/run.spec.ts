@@ -20,6 +20,8 @@ import {
 
 const posix = process.platform === 'win32' ? describe.skip : describe
 const signal = new AbortController().signal
+/** Real time that an evaluation may take in these specs. */
+const LIMIT_MS = 5000
 const tick = (milliseconds = 20) => new Promise(resolve => setTimeout(resolve, milliseconds))
 
 /** Scratch folder of the latest {@link start}. */
@@ -197,11 +199,20 @@ posix('starting', () => {
     expect(slow.run.view()).toMatchObject({
       phase: 'failed',
       message: expect.stringMatching(new RegExp('^The Godot import step did not finish within 0\\.2 s\\. Godot printed no progress, so it had not '
-        + 'begun scanning the project\'s files, and it printed nothing in its last [\\d.]+ s\\. The godot plugin\'s importTimeoutMs setting sets the '
-        + 'time limit\\.$', 'u')) as string,
+        + 'begun scanning the project\'s files, and it printed nothing in its last [\\d.]+ s\\. The files that it imported are kept, so the next '
+        + 'start goes on with the others\\. The godot plugin\'s importTimeoutMs setting sets the time limit\\.$', 'u')) as string,
     })
     expect(slow.run.outputTail(5)).toBe('')
     await slow.run.stop()
+    const silent = await start({ import: { stdout: '[  40% ] reimport | hero.glb\n', delayMs: 5000 }, game: {} }, { importBeforeRun: true, importSilenceMs: 1000 })
+    await silent.run.started()
+    expect(silent.run.view()).toMatchObject({
+      phase: 'failed',
+      message: expect.stringMatching(new RegExp('^The Godot import step printed nothing for [\\d.]+ s and was stopped\\. Godot\'s last progress line was '
+        + '"reimport \\| hero\\.glb"\\. The files that it imported are kept, so the next start goes on with the others\\. The godot plugin\'s '
+        + 'importSilenceMs setting sets the time limit\\.$', 'u')) as string,
+    })
+    await silent.run.stop()
     const missing = await start({}, { importBeforeRun: true, runtime: { kind: 'libgodot', runner: join(dir?.root as string, 'no-godot'), library: '/no-libgodot' } })
     await missing.run.started()
     expect(missing.run.view()).toMatchObject({ phase: 'failed', message: expect.stringContaining('The Godot import step could not start') as string })
@@ -404,7 +415,7 @@ posix('messages and requests', () => {
     expect(run.view().phase).toBe('running')
     expect(await run.step(3, signal)).toMatchObject({ frames: 3, paused: true })
     expect(run.view().phase).toBe('paused')
-    expect(await run.evaluate('scene.name', undefined, signal)).toEqual({ value: [1, 2], valueType: 'String' })
+    expect(await run.evaluate('scene.name', undefined, LIMIT_MS, signal)).toEqual({ value: [1, 2], valueType: 'String' })
     expect(await run.tree('/root/Main', 2, 10, signal)).toEqual({ tree: { name: 'Main', class: 'Node2D' }, truncated: false })
     expect(await run.tree(undefined, 2, 10, signal)).toMatchObject({ truncated: false })
     const requests = await fakeRequests(project)
@@ -458,7 +469,7 @@ posix('messages and requests', () => {
     const { run, project } = await running({ game: { logs: [] } })
     expect(run.godotVersion).toBe('4.7.2-stable (fake)')
     const waiting = run.wait({ seconds: 0.3 }, signal)
-    const [shot, value] = await Promise.all([run.screenshot(320, signal), run.evaluate('position', '/root/Main/Player', signal)])
+    const [shot, value] = await Promise.all([run.screenshot(320, signal), run.evaluate('position', '/root/Main/Player', LIMIT_MS, signal)])
     expect(shot.image.toString('latin1')).toBe('PNG-BYTES')
     expect(shot.meta).toMatchObject({ width: 320, height: 180, windowWidth: 640, windowHeight: 360 })
     expect(value).toEqual({ value: 'position', valueType: 'String' })
@@ -468,16 +479,16 @@ posix('messages and requests', () => {
 
   it('ignores stray images and late answers', async () => {
     const { run } = await running({ game: { stray: 'eval', statusIntervalMs: 40, replies: { tree: 'slow:400' } } }, { requestTimeoutMs: 200 })
-    expect(await run.evaluate('1', undefined, signal)).toMatchObject({ valueType: 'String' })
+    expect(await run.evaluate('1', undefined, LIMIT_MS, signal)).toMatchObject({ valueType: 'String' })
     await expect(run.tree(undefined, 1, 1, signal)).rejects.toMatchObject({ message: 'The game did not answer tree within 0.2 s.', code: 'GODOT_REQUEST_TIMEOUT' })
     await tick(400)
-    expect(await run.evaluate('2', undefined, signal)).toMatchObject({ value: '2' })
+    expect(await run.evaluate('2', undefined, LIMIT_MS, signal)).toMatchObject({ value: '2' })
   })
 
   it('reports refused requests with or without a reason', async () => {
     const { run } = await running({ game: { replies: { eval: 'error', tree: 'noerror' } } })
-    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRequestError('fake eval failure', 'GODOT_REQUEST_REFUSED'))
-    await expect(run.evaluate('x', undefined, signal)).rejects.toMatchObject({ name: 'GodotRequestError', code: 'GODOT_REQUEST_REFUSED' })
+    await expect(run.evaluate('x', undefined, LIMIT_MS, signal)).rejects.toThrow(new GodotRequestError('fake eval failure', 'GODOT_REQUEST_REFUSED'))
+    await expect(run.evaluate('x', undefined, LIMIT_MS, signal)).rejects.toMatchObject({ name: 'GodotRequestError', code: 'GODOT_REQUEST_REFUSED' })
     await expect(run.tree(undefined, 1, 1, signal)).rejects.toMatchObject({ message: 'The game refused the request.', code: 'GODOT_REQUEST_REFUSED' })
   })
 
@@ -491,15 +502,15 @@ posix('messages and requests', () => {
   })
 
   it('bounds a wait for seconds in real time and asks the game to drop the waits and sequences that the Host abandons', async () => {
-    const { run, project } = await running({ game: { replies: { input: 'none', eval: 'none' } } }, { requestTimeoutMs: 2000 })
+    const { run, project } = await running({ game: { replies: { input: 'none', tree: 'none' } } }, { requestTimeoutMs: 2000 })
     expect(await run.wait({ seconds: 0.05 }, signal)).toMatchObject({ seconds: 0.05, timedOut: false, cancelled: false })
     const left = new AbortController()
     const sequence = run.input([{ wait: 5 }], left.signal)
-    const value = run.evaluate('x', undefined, left.signal)
-    await until(async () => (await fakeRequests(project)).some(request => request.type === 'eval'))
+    const tree = run.tree(undefined, 1, 1, left.signal)
+    await until(async () => (await fakeRequests(project)).some(request => request.type === 'tree'))
     left.abort(new Error('caller left'))
     await expect(sequence).rejects.toThrow('caller left')
-    await expect(value).rejects.toThrow('caller left')
+    await expect(tree).rejects.toThrow('caller left')
     await until(async () => (await fakeRequests(project)).some(request => request.type === 'cancel'))
     const requests = await fakeRequests(project)
     expect(requests.find(request => request.type === 'wait')).toMatchObject({ seconds: 0.05, timeoutMs: 2050 })
@@ -530,12 +541,12 @@ posix('messages and requests', () => {
     expect(Date.now() - asked).toBeLessThan(4000)
     expect(frozen.run.view()).toMatchObject({ phase: 'crashed', message: expect.stringMatching(new RegExp(`^${hang}\nLast output:\nfrozen game output$`, 'u')) as string })
     expect((await fakeRequests(frozen.project)).some(request => request.type === 'quit')).toBe(false)
-    await expect(frozen.run.evaluate('x', undefined, signal)).rejects.toThrow(GodotRunStateError)
+    await expect(frozen.run.evaluate('x', undefined, LIMIT_MS, signal)).rejects.toThrow(GodotRunStateError)
   })
 
   it('fails an answer that a stopped game never gives with why, also when its deadline comes due with the silence check', async () => {
     const { run } = await running({ game: { freezeOn: 'screenshot', onQuit: 'ignore' } }, { requestTimeoutMs: 1000, stopGraceMs: 5000 })
-    await run.evaluate('1', undefined, signal)
+    await run.evaluate('1', undefined, LIMIT_MS, signal)
     // The request goes out right after the game's last answer, and the Host then runs nothing else past its deadline,
     // so the deadline and the silence check come due together, neither late by half of requestTimeoutMs.
     const shot = run.screenshot(320, signal)
@@ -584,14 +595,14 @@ posix('messages and requests', () => {
   })
 
   it('waits through a frame that the game reports busy, with its instantaneous requests, and warns of the long frame', async () => {
-    // The frame outlasts the evaluation's first deadline, at 1 s.
+    // The frame outlasts the tree's first deadline, at 1 s.
     const { run } = await running({ game: { busy: { on: 'wait', ms: 1500 } } }, { requestTimeoutMs: 1000 })
     // The game runs past its first frame.
     await tick(100)
     const waited = run.wait({ seconds: 0.05 }, signal)
-    const value = run.evaluate('x', undefined, signal)
+    const tree = run.tree(undefined, 1, 1, signal)
     expect(await waited).toMatchObject({ seconds: 0.05, timedOut: false, cancelled: false })
-    expect(await value).toEqual({ value: 'x', valueType: 'String' })
+    expect(await tree).toMatchObject({ truncated: false })
     expect(run.logs.filter(entry => entry.level === 'warning').map(entry => entry.message)).toEqual([
       expect.stringMatching(new RegExp('^Frame \\d+ of the game took \\d+(\\.\\d)? s, so the game showed no new picture and took no input meanwhile; '
         + 'a frame takes this long while the game compiles shaders or builds much at once\\.$', 'u')),
@@ -605,13 +616,13 @@ posix('messages and requests', () => {
   })
 
   it('gives an instantaneous request requestTimeoutMs from the end of a busy frame that it waited through', async () => {
-    // The frame ends at 0.7 s and the evaluation's answer follows 0.4 s later, past its first deadline at 1 s.
-    const { run } = await running({ game: { busy: { on: 'wait', ms: 700 }, replies: { eval: 'slow:400' } } }, { requestTimeoutMs: 1000 })
+    // The frame ends at 0.7 s and the tree follows 0.4 s later, past its first deadline at 1 s.
+    const { run } = await running({ game: { busy: { on: 'wait', ms: 700 }, replies: { tree: 'slow:400' } } }, { requestTimeoutMs: 1000 })
     // The game runs past its first frame.
     await tick(100)
     const waited = run.wait({ seconds: 0.05 }, signal)
     const sent = Date.now()
-    expect(await run.evaluate('x', undefined, signal)).toEqual({ value: 'x', valueType: 'String' })
+    expect(await run.tree(undefined, 1, 1, signal)).toMatchObject({ truncated: false })
     expect(Date.now() - sent).toBeGreaterThanOrEqual(1000)
     expect(await waited).toMatchObject({ seconds: 0.05, timedOut: false })
   })
@@ -630,7 +641,7 @@ posix('messages and requests', () => {
     await until(async () => (await fakeRequests(project)).some(request => request.type === 'cancel'))
     // A request while the same frame lasts fails at once.
     const asked = Date.now()
-    await expect(run.evaluate('x', undefined, signal))
+    await expect(run.evaluate('x', undefined, LIMIT_MS, signal))
       .rejects.toMatchObject({
         message: expect.stringMatching(/^The game has spent \d+(\.\d)? s in frame \d+ without finishing it/u) as string, code: 'GODOT_BUSY_FRAME',
       })
@@ -702,12 +713,25 @@ posix('messages and requests', () => {
     expect(plain).not.toHaveProperty('stoppable')
   })
 
+  it('has the game stop an expression that awaits, at its time limit or once the caller left', async () => {
+    const { run, project } = await running({ game: { replies: { eval: 'none' } } })
+    const left = new AbortController()
+    const value = run.evaluate('await done', undefined, 3000, left.signal)
+    await until(async () => (await fakeRequests(project)).some(request => request.type === 'eval'))
+    left.abort(new Error('caller left'))
+    await expect(value).rejects.toThrow('caller left')
+    await until(async () => (await fakeRequests(project)).some(request => request.type === 'cancel'))
+    const [asked, cancelled] = (await fakeRequests(project)).filter(request => ['eval', 'cancel'].includes(request.type as string))
+    expect(asked).toEqual({ type: 'eval', id: expect.any(Number) as number, expression: 'await done', timeoutMs: 3000, stoppable: true })
+    expect(cancelled).toMatchObject({ request: asked?.id })
+  })
+
   it('refuses requests before the game connects', async () => {
     const { run } = await start({ game: { connect: 'never' } })
     await until(() => run.view().phase === 'starting')
     expect(run.busyFrame).toBeUndefined()
-    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRunStateError('The game is not accepting requests.'))
-    await expect(run.evaluate('x', undefined, signal)).rejects.toMatchObject({ name: 'GodotRunStateError', code: 'GODOT_NOT_RUNNING' })
+    await expect(run.evaluate('x', undefined, LIMIT_MS, signal)).rejects.toThrow(new GodotRunStateError('The game is not accepting requests.'))
+    await expect(run.evaluate('x', undefined, LIMIT_MS, signal)).rejects.toMatchObject({ name: 'GodotRunStateError', code: 'GODOT_NOT_RUNNING' })
     expect(() => { run.sendUserInput([{ wait: 0 }]) }).toThrow(GodotRunStateError)
   })
 })
@@ -767,7 +791,7 @@ posix('frame rate of a game nobody shows', () => {
     await until(async () => (await paces(project)).length === 2)
     // Nothing displays the game, so it stops presenting at once, and its frame rate drops after the delay.
     expect(await paces(project)).toEqual([hidden(0), hidden(10)])
-    await run.evaluate('1 + 1', undefined, signal)
+    await run.evaluate('1 + 1', undefined, LIMIT_MS, signal)
     // The request found the game capped, so the cap was lifted before the request reached the game.
     const requests = await fakeRequests(project)
     expect(requests[requests.findIndex(request => request.type === 'eval') - 1]).toMatchObject({ type: 'pace', maxFps: 0, present: false })
@@ -865,7 +889,7 @@ posix('audio captures', () => {
     const lost = run.audio(10, abandoned.signal, stopped)
     abandoned.abort(new Error('the call ended'))
     await expect(lost).rejects.toThrow('the call ended')
-    await run.evaluate('x', undefined, signal)
+    await run.evaluate('x', undefined, LIMIT_MS, signal)
     expect((await fakeRequests(project)).filter(request => request.type === 'cancel')).toHaveLength(2)
   })
 })
@@ -936,7 +960,7 @@ posix('user input', () => {
 posix('ending', () => {
   it('reports a crash with the output after the connection closed', async () => {
     const { run } = await running({ game: { exitOn: { type: 'eval', code: 3, closeFirst: true, stderr: 'ERROR: boom\nhandle_crash: Program crashed\n' } } })
-    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(GodotRunStateError)
+    await expect(run.evaluate('x', undefined, LIMIT_MS, signal)).rejects.toThrow(GodotRunStateError)
     await run.whenEnded()
     expect(run.view()).toMatchObject({ phase: 'crashed', exitCode: 3 })
     expect(run.view().message).toBe('The game crashed (exit code 3).\nLast output:\nERROR: boom\nhandle_crash: Program crashed')
@@ -949,20 +973,20 @@ posix('ending', () => {
     [{ signal: 'SIGKILL' }, 'The game crashed (signal SIGKILL).'],
   ])('quotes the available output of a crash: %j', async (exit, message) => {
     const { run } = await running({ game: { exitOn: { type: 'eval', ...exit } } })
-    await run.evaluate('x', undefined, signal).catch(() => {})
+    await run.evaluate('x', undefined, LIMIT_MS, signal).catch(() => {})
     await run.whenEnded()
     expect(run.view()).toMatchObject({ phase: 'crashed', message })
   })
 
   it('ends as exited when the game quits by itself, even while another process holds its connection', async () => {
     const closing = await running({ game: { exitOn: { type: 'eval', code: 0, closeFirst: true } } })
-    await closing.run.evaluate('x', undefined, signal).catch(() => {})
+    await closing.run.evaluate('x', undefined, LIMIT_MS, signal).catch(() => {})
     await closing.run.whenEnded()
     expect(closing.run.view()).toMatchObject({ phase: 'exited', exitCode: 0 })
     expect(closing.run.view().message).toBeUndefined()
     await closing.run.stop()
     const held = await running({ game: { exitOn: { type: 'eval', code: 0, holdSocket: true } } })
-    await held.run.evaluate('x', undefined, signal).catch(() => {})
+    await held.run.evaluate('x', undefined, LIMIT_MS, signal).catch(() => {})
     await held.run.whenEnded()
     expect(held.run.view()).toMatchObject({ phase: 'exited', exitCode: 0 })
   })
@@ -980,7 +1004,7 @@ posix('ending', () => {
     await tick()
     expect.soft(run.connected).toBe(false)
     expect.soft(run.idleSince()).toBeUndefined()
-    const refused = run.evaluate('x', undefined, signal)
+    const refused = run.evaluate('x', undefined, LIMIT_MS, signal)
     const stopping = run.stop()
     await expect.soft(refused).rejects.toThrow(new GodotRunStateError('The game is no longer running.'))
     expect.soft(run.terminal).toBe(false)
@@ -994,7 +1018,7 @@ posix('ending', () => {
       { game: { statusIntervalMs: 40, exitOn: { type: 'eval', code: 3, holdSocket: true } } },
       { requestTimeoutMs: 1500, stopGraceMs: 2200 },
     )
-    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRunStateError('The game crashed (exit code 3).'))
+    await expect(run.evaluate('x', undefined, LIMIT_MS, signal)).rejects.toThrow(new GodotRunStateError('The game crashed (exit code 3).'))
     expect(run.view()).toMatchObject({ phase: 'crashed', exitCode: 3, message: 'The game crashed (exit code 3).' })
     expect(run.quit).toBe(false)
   })
@@ -1051,14 +1075,14 @@ posix('ending', () => {
 
   it('stops a game that closes its connection without exiting', async () => {
     const { run } = await running({ game: { closeOn: 'eval', onHostClose: 'linger' } }, { stopGraceMs: 200 })
-    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow('The game closed its connection without exiting and was stopped after 0.2 s.')
+    await expect(run.evaluate('x', undefined, LIMIT_MS, signal)).rejects.toThrow('The game closed its connection without exiting and was stopped after 0.2 s.')
     await run.whenEnded()
     expect(run.view()).toMatchObject({ phase: 'crashed', signal: 'SIGTERM', message: 'The game closed its connection without exiting and was stopped after 0.2 s.' })
   })
 
   it('survives a reset connection', async () => {
     const { run } = await running({ game: { resetOn: 'eval', exitAfterReset: 0 } })
-    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(GodotRunStateError)
+    await expect(run.evaluate('x', undefined, LIMIT_MS, signal)).rejects.toThrow(GodotRunStateError)
     await run.whenEnded()
     expect(run.view().phase).toBe('exited')
   })
@@ -1091,7 +1115,7 @@ posix('ending', () => {
       const stopping = run.stop()
       expect(run.connected).toBe(false)
       expect(() => { run.sendUserInput([{ wait: 0 }]) }).toThrow(new GodotRunStateError('The game is stopping.'))
-      await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRunStateError('The game is stopping.'))
+      await expect(run.evaluate('x', undefined, LIMIT_MS, signal)).rejects.toThrow(new GodotRunStateError('The game is stopping.'))
       // After the quit grace the run aborts the queued input; the game still holds its connection.
       await aborted.promise
       await tick()

@@ -39,6 +39,12 @@ export const GODOT_ENGINE_OPTIONS: Readonly<Record<string, GodotOptionValue>> = 
   '--language': { pattern: /^[A-Za-z]{2,3}(?:[_-][A-Za-z0-9]{2,8})*$/u, accepts: 'a locale such as de or pt_BR' },
 }
 
+/**
+ * Flags that a run leaves out, since it does what they ask for by itself: it takes no screen of the user's. With
+ * `--headless` Godot would also draw nothing.
+ */
+const IMPLIED_FLAGS: ReadonlySet<string> = new Set(['--headless', '--windowed', '-w'])
+
 /** Most arguments a run passes to the game. */
 export const MAX_GAME_ARGS = 64
 
@@ -73,17 +79,21 @@ function optionValue(option: string, kind: Exclude<GodotOptionValue, 'flag'>, va
 
 /**
  * Validate the Godot options of a run request.
- * @param args - options as the request lists them: each option, then its value as the next item or after `=`.
+ * @param given - options as the request lists them: each option, then its value as the next item, after `=`, or after a
+ *   space in the same item. {@link IMPLIED_FLAGS} are left out.
  * @returns the options with each value as the item after its option.
  * @throws {GodotInputError} for a list that holds anything but strings, an option outside {@link GODOT_ENGINE_OPTIONS},
  * a repeated option, or a missing or invalid value.
  */
-export function parseEngineArgs(args: readonly string[]): string[] {
-  requireStrings(args, 'engine_args')
+export function parseEngineArgs(given: readonly string[]): string[] {
+  requireStrings(given, 'engine_args')
+  // No option or value holds a space, so an item with one holds several. An empty item stays, as an invalid value.
+  const args = given.flatMap(item => item.trim().split(/\s+/u))
   const parsed: string[] = []
   const seen = new Set<string>()
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] as string
+    if (IMPLIED_FLAGS.has(arg)) continue
     const equals = arg.startsWith('--') ? arg.indexOf('=') : -1
     const option = equals > 2 ? arg.slice(0, equals) : arg
     const kind = own(option)

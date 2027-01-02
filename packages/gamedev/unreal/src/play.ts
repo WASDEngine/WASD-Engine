@@ -317,8 +317,9 @@ async function act(
   { run, deadline }: Playthrough, action: Exclude<StepAction, { readonly kind: 'wait' }>, size: { readonly width: number; readonly height: number },
   signal: AbortSignal,
 ): Promise<CodeReply | undefined> {
-  if (action.kind === 'python') return await runGamePython(run, action.code, Math.max(1, deadline - Date.now()), signal)
-  if (action.kind === 'console') return await runConsole(run, action.command, signal)
+  const left = Math.max(1, deadline - Date.now())
+  if (action.kind === 'python') return await runGamePython(run, action.code, left, signal)
+  if (action.kind === 'console') return await runConsole(run, action.command, left, signal)
   const events = gameEvents(action.events, size)
   const reply = await run.input(events, signal)
   if (!reply.timedOut) return undefined

@@ -83,7 +83,7 @@ describe('the ambientCG tools over WASD Engine\'s MCP server', () => {
     const { client, work } = await connected()
     const relative = await client.callTool({ name: 'ambientcg_download', arguments: { id: 'Wood099', directory: 'textures' } })
     expect(relative.isError).toBe(true)
-    expect(text(relative)).toBe('invalid arguments: directory must be an absolute path.')
+    expect(text(relative)).toBe('invalid arguments: WASD Engine cannot tell which folder directory starts from. Pass its absolute path.')
     const directory = join(work, 'game', 'assets', 'ambientcg', 'Wood099')
     const saved = await client.callTool({ name: 'ambientcg_download', arguments: { id: 'Wood099', directory, resolution: '2k', maps: ['color', 'normal'] } })
     expect(saved.isError).toBeFalsy()

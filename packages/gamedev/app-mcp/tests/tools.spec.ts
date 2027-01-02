@@ -99,7 +99,8 @@ describe('executePythonTool', () => {
     expect(schema.safeParse({ code: '' }).success).toBe(false)
     expect(schema.safeParse({ code: 'x'.repeat(200_001) }).success).toBe(false)
     expect(schema.safeParse({ code: 'x = 1', timeout_seconds: 900 }).success).toBe(true)
-    expect(schema.safeParse({ code: 'x = 1', timeout_seconds: 901 }).success).toBe(false)
+    // More than the most means the most.
+    expect(schema.parse({ code: 'x = 1', timeout_seconds: 3600 })).toEqual({ code: 'x = 1', timeout_seconds: 900 })
     expect(schema.safeParse({ code: 'x = 1', timeout_seconds: 1.5 }).success).toBe(false)
     expect(schema.safeParse({ code: 'x = 1', timeout_seconds: 0 }).success).toBe(false)
     const shortBudgets = executePythonTool(dependencies(null, [], { requestTimeoutMs: 1499, maxTimeoutMs: 999 }), TEXT)

@@ -203,6 +203,12 @@ describe('unreal_python', () => {
     expect((await made.requests('eval')).map(({ levelChanges }) => levelChanges)).toEqual([undefined, false, undefined, false, undefined])
   })
 
+  it('takes its code under other names, and says which arguments a call without code holds', async () => {
+    const made = await withEditor({ code: { quiet: {} } })
+    expect(text(await made.call('unreal_python', { script: 'quiet', save: 'false', where: 'Editor' }))).toBe('The code ran.')
+    expect(await failure(made, 'unreal_python', { command: 'quiet' })).toContain('missing required property "code". unreal_python has no argument command.')
+  })
+
   it('runs code in the running game', async () => {
     const made = await withEditor()
     await made.configure({ game: { code: { where: { value: 'here' } }, logsOn: { eval: [{ level: 'error', message: 'Accessed None' }] } } })

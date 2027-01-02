@@ -1,21 +1,23 @@
 /**
  * The graphics review for agents connected through WASD Engine's MCP server: the Session's own tool definition, which
- * needs no Session, with the image named by absolute path, under the provider `graphics`, whose description in the
- * server instructions asks for three reviews of each batch of graphics the agent makes, each acted on before the next,
- * and one of the running game with its downloads. A connected agent's call has no Session, so the tool counts the
- * reviews of each work under the game project of its image, which every connected agent working on that game shares,
- * helper agents included; the `work` description asks each agent for a name of its own.
+ * needs no Session, with the image named by absolute path or from the agent's game project, under the provider
+ * `graphics`, whose description in the server instructions asks for three reviews of each batch of graphics the agent
+ * makes, each acted on before the next, and one of the running game with its downloads. A connected agent's call has no
+ * Session, so the tool counts the reviews of each work under the game project of its image, which every connected agent
+ * working on that game shares, helper agents included; the `work` description asks each agent for a name of its own.
  * @module @deepseek-ai/dsh-graphics-review/src/mcp
  */
-import { isAbsolute } from 'node:path'
 import type { GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
-import { HarnessError } from '@deepseek-ai/dsh-llm'
-import { GRAPHICS_REVIEW_ERROR } from './errors.ts'
+import { projectPaths, type PathArguments } from '@deepseek-ai/dsh-game-mcp/kit'
+import { argumentError } from './errors.ts'
 import { MCP_DESCRIPTION, MCP_INSTRUCTIONS } from './prompt.ts'
-import { graphicsReviewToolDefinition, WORK_DESCRIPTION, type GraphicsReviewHost, type GraphicsReviewWording } from './tools.ts'
+import { graphicsReviewToolDefinition, REVIEW_ARGUMENT_NAMES, WORK_DESCRIPTION, type GraphicsReviewHost, type GraphicsReviewWording } from './tools.ts'
 
 /** Provider id; it prefixes the tool name. */
 export const MCP_PROVIDER_ID = 'graphics'
+
+/** The argument that holds a path, whose file the review only reads. */
+const PATHS: PathArguments = { names: new Set(['image']), read: new Set(['image']) }
 
 /**
  * Wording for connected agents, which name every file by absolute path, see Blender's tools under the `blender_`
@@ -31,18 +33,21 @@ export const MCP_WORDING: GraphicsReviewWording = {
 
 /**
  * The graphics review provider of WASD Engine's MCP server.
- * @param host - the limits and the review; the provider resolves only absolute image paths.
+ * @param host - the image resolution, the limits, and the review.
  * @returns the provider.
  */
-export function graphicsReviewMcpProvider(host: Omit<GraphicsReviewHost, 'image'>): GameMcpProvider {
-  const definition = graphicsReviewToolDefinition({
-    ...host,
-    image: requested => isAbsolute(requested)
-      ? Promise.resolve(requested)
-      : Promise.reject(new HarnessError(`image must be an absolute path, got ${JSON.stringify(requested)}.`, GRAPHICS_REVIEW_ERROR.argument)),
-  }, MCP_WORDING)
-  // The review reads the image and changes nothing in the game project.
-  const tool: GameMcpTool = { name: definition.name, definition, readOnly: true }
+export function graphicsReviewMcpProvider(host: GraphicsReviewHost): GameMcpProvider {
+  const definition = graphicsReviewToolDefinition(host, MCP_WORDING)
+  const tool: GameMcpTool = {
+    name: definition.name,
+    definition,
+    otherNames: REVIEW_ARGUMENT_NAMES,
+    // The review reads the image and changes nothing in the game project.
+    readOnly: true,
+    prepare: (args, call) => new Promise((resolve) => {
+      resolve({ args: projectPaths(args, PATHS, call.projects, argumentError) })
+    }),
+  }
   return {
     id: MCP_PROVIDER_ID,
     title: 'Graphics review',

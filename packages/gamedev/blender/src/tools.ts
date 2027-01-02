@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import {
   AGENT_IMAGE_MAX_BYTES, AGENT_IMAGE_MAX_EDGE, SCRIPT_ERROR, WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser,
-  withSetupNotes,
+  timeoutSecondsArgument, withSetupNotes,
 } from '@deepseek-ai/dsh-app-mcp'
 import type { AppTool, AppToolDependencies, JsonObject, WorkerErrorCode } from '@deepseek-ai/dsh-app-mcp'
 import {
@@ -44,8 +44,13 @@ function listNames(names: readonly string[], total: number): string {
   return shown.join(', ') + (more > 0 ? ` and ${String(more)} more` : '')
 }
 
-/** The sentence that names the `execute_python` names a scene replacement removed, or nothing when there were none. */
-function clearedNames(names: readonly string[], total: number): string {
+/**
+ * The sentence that names the `execute_python` names that went with a scene or its process.
+ * @param names - the first of the names.
+ * @param total - how many there were.
+ * @returns the sentence, after a space, or nothing when there were none.
+ */
+export function clearedNames(names: readonly string[], total: number): string {
   return total === 0 ? '' : ` The names that execute_python had defined are gone: ${listNames(names, total)}.`
 }
 
@@ -531,7 +536,7 @@ export function blenderTools(
         engine: z.enum(['EEVEE', 'CYCLES', 'WORKBENCH']).optional().describe('Render engine.'),
         samples: z.int().min(1).max(4096).optional().describe('Samples for EEVEE or CYCLES.'),
         camera: z.string().min(1).max(NAME_MAX).optional().describe('Camera object to render from instead of the scene camera.'),
-        timeout_seconds: z.int().min(1).max(maxTimeoutSeconds).optional().describe('Seconds before Blender is stopped and '
+        timeout_seconds: timeoutSecondsArgument(1, maxTimeoutSeconds).describe('Seconds before Blender is stopped and '
           + `restarted, losing unsaved changes (default ${String(defaultTimeoutSeconds)}). CYCLES stops sampling early to finish in time.`),
       },
       async run(args, signal) {
@@ -595,7 +600,7 @@ export function blenderTools(
         })).min(1).max(MAX_SCRIPT_RUNS).optional().describe('Runs at once, instead of args: one item per run.'),
         blend: fileArgument('Absolute path of a .blend file that each run opens before the script; default: Blender\'s default scene.', '.blend')
           .optional(),
-        timeout_seconds: z.int().min(1).max(maxTimeoutSeconds).optional().describe('Seconds each run may take before it is stopped '
+        timeout_seconds: timeoutSecondsArgument(1, maxTimeoutSeconds).describe('Seconds each run may take before it is stopped '
           + `(default ${String(defaultTimeoutSeconds)}); all runs of a call end within ${String(maxTimeoutSeconds)} seconds.`),
       },
       async run(args, signal) {

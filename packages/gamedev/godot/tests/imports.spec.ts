@@ -51,7 +51,7 @@ async function fixture(config: FakeGodotConfig = {}): Promise<Fixture> {
       await tick()
       return imports.import({
         subprocess: host.subprocess, runtime: { kind: 'libgodot', runner: dir.fakeGodot, library: dir.fakeLibrary }, projectDir: project,
-        hostPid: process.pid, timeoutMs: 5000, graceMs: 500, outputBytes: 64 * 1024, signal, ...overrides,
+        hostPid: process.pid, timeoutMs: 5000, silenceMs: 5000, graceMs: 500, outputBytes: 64 * 1024, signal, ...overrides,
       })
     },
     outdated: () => imports.outdated(project, signal),
@@ -73,11 +73,12 @@ describe('import step descriptions', () => {
   })
 
   it.each([
-    [{ exit: { exitCode: 0, signal: null }, timedOut: false, stdout: '', stderr: '', silentMs: 0 }, undefined],
-    [{ exit: { exitCode: null, signal: 'SIGTERM' }, timedOut: true, stdout: '', stderr: '', silentMs: 0 }, 'did not finish within 1.5 s'],
-    [{ exit: { exitCode: 134, signal: null }, timedOut: false, stdout: '', stderr: 'handle_crash: Program crashed with signal 11\n', silentMs: 0 }, 'ended abnormally (exit code 134: Program crashed with signal 11)'],
-    [{ exit: { exitCode: 1, signal: null }, timedOut: false, stdout: 'handle_crash: stdout crash\n', stderr: '', silentMs: 0 }, 'ended abnormally (exit code 1: stdout crash)'],
-    [{ exit: { exitCode: null, signal: 'SIGKILL' }, timedOut: false, stdout: '', stderr: '', silentMs: 0 }, 'ended abnormally (signal SIGKILL)'],
+    [{ exit: { exitCode: 0, signal: null }, timedOut: false, stalled: false, stdout: '', stderr: '', silentMs: 0 }, undefined],
+    [{ exit: { exitCode: null, signal: 'SIGTERM' }, timedOut: true, stalled: false, stdout: '', stderr: '', silentMs: 0 }, 'did not finish within 1.5 s'],
+    [{ exit: { exitCode: null, signal: 'SIGTERM' }, timedOut: true, stalled: true, stdout: '', stderr: '', silentMs: 900 }, 'printed nothing for 0.9 s and was stopped'],
+    [{ exit: { exitCode: 134, signal: null }, timedOut: false, stalled: false, stdout: '', stderr: 'handle_crash: Program crashed with signal 11\n', silentMs: 0 }, 'ended abnormally (exit code 134: Program crashed with signal 11)'],
+    [{ exit: { exitCode: 1, signal: null }, timedOut: false, stalled: false, stdout: 'handle_crash: stdout crash\n', stderr: '', silentMs: 0 }, 'ended abnormally (exit code 1: stdout crash)'],
+    [{ exit: { exitCode: null, signal: 'SIGKILL' }, timedOut: false, stalled: false, stdout: '', stderr: '', silentMs: 0 }, 'ended abnormally (signal SIGKILL)'],
   ] as const)('describes how a step ended: %j', (outcome, failure) => {
     expect(importFailure(outcome, 1500)).toBe(failure)
   })
@@ -148,17 +149,19 @@ posix('ProjectImports.outdated', () => {
     expect(await f.outdated()).toBe(true)
   }, PROCESSES_TIMEOUT)
 
-  it('stays outdated after a step that fails, runs out of time, or is cancelled', async () => {
+  it('stays outdated after a step that fails, runs out of time, prints nothing for too long, or is cancelled', async () => {
     const f = await fixture({ import: { exitCode: 1 } })
     expect(await f.importNow()).toMatchObject({ exit: { exitCode: 1 }, timedOut: false })
     expect(await f.outdated()).toBe(true)
     await configureFake(f.project, { import: { delayMs: 5000 } })
-    expect(await f.importNow({ timeoutMs: 1000 })).toMatchObject({ timedOut: true })
+    expect(await f.importNow({ timeoutMs: 1000 })).toMatchObject({ timedOut: true, stalled: false })
+    expect(await f.outdated()).toBe(true)
+    expect(await f.importNow({ silenceMs: 1000 })).toMatchObject({ timedOut: true, stalled: true })
     expect(await f.outdated()).toBe(true)
     const started = async (): Promise<number> => (await fakeLog(f.project)).filter(entry => (entry.argv as string[] | undefined)?.includes('--import')).length
     const controller = new AbortController()
     const cancelled = f.importNow({ signal: controller.signal })
-    await until(async () => await started() === 3)
+    await until(async () => await started() === 4)
     controller.abort(new Error('cancelled'))
     expect(await cancelled).toMatchObject({ timedOut: false })
     expect(await f.outdated()).toBe(true)

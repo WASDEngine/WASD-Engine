@@ -29,7 +29,7 @@ import { createReadStream } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
-import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload, SCRIPT_ERROR } from '@deepseek-ai/dsh-app-mcp'
+import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload, SCRIPT_ERROR, timeoutSecondsArgument } from '@deepseek-ai/dsh-app-mcp'
 import type { AppTool, AppToolDependencies, AppToolImage } from '@deepseek-ai/dsh-app-mcp'
 import { markSheetsFolder, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -105,7 +105,7 @@ function buildModelsInput(maxTimeoutSeconds: number, defaultTimeoutSeconds: numb
     sheet_with: z.array(fileArgument('A .glb file.', '.glb')).max(MAX_SHEET_WITH).optional()
       .describe('.glb files from earlier calls to show on the sheet too.'),
     pictures: z.boolean().optional().describe('Return each model\'s picture (default true); false returns only the sheet.'),
-    timeout_seconds: z.int().min(minTimeoutSeconds).max(Math.max(minTimeoutSeconds, maxTimeoutSeconds)).optional()
+    timeout_seconds: timeoutSecondsArgument(minTimeoutSeconds, Math.max(minTimeoutSeconds, maxTimeoutSeconds))
       .describe(`Seconds one model may take before it is stopped (default ${String(defaultTimeoutSeconds)}).`),
   }
 }

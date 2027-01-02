@@ -261,8 +261,8 @@ describe('session and project', () => {
       .toMatchObject({ args: { models: [{ script: resolve('/games/other/tools/crate.py') }] } })
   })
 
-  it('starts relative paths from the one of several project folders that holds a file they name, and refuses them otherwise', async () => {
-    const tool = await offeredTool({ pathArguments: ['script', 'glb'] })
+  it('starts relative paths from the one of several project folders that has a file it reads, and refuses them otherwise', async () => {
+    const tool = await offeredTool({ pathArguments: ['script', 'glb'], readPathArguments: { execute_python: ['script'] } })
     const games = await workFolder()
     const [zombies, other] = [join(games, 'zombies'), join(games, 'other')]
     await mkdir(join(zombies, 'tools'), { recursive: true })
@@ -273,6 +273,8 @@ describe('session and project', () => {
       + 'or pass project, the absolute path of the game project folder.'
     const args = { models: [{ script: 'tools/crate.py', glb: 'crate.glb' }] }
     expect(await tool.prepare!(args, call)).toEqual({ args: { models: [{ script: join(zombies, 'tools', 'crate.py'), glb: join(zombies, 'crate.glb') }] } })
+    // A file where the call writes one may be another game's.
+    await writeFile(join(zombies, 'gone.glb'), '')
     await expect(tool.prepare!({ models: [{ script: 'tools/gone.py', glb: 'gone.glb' }] }, call))
       .rejects.toMatchObject({ message: refusal, code: 'INVALID_ARGS' })
     await mkdir(join(other, 'tools'))

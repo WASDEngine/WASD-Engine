@@ -102,7 +102,7 @@ WASD Engine 只运行自己的 [Unreal Engine 5.9.0 构建版本](../../../wasde
 
 用 `creator: "metahuman"` 可要求使用 MetaHuman 预设，也可以用 `metahuman_preset` 按名称指定预设。找不到符合要求的预设时，这两种方式都会报错并停止。
 
-预设保留其年龄和皮肤纹理。服装样式会调整支持改色的服装颜色。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low，`cinematic` 使用 Cinematic 管线。工具验证组装后的蓝图后才会为项目启用 Creator，并返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。如果组装已完成但 Unreal 在过程中记录了错误，结果的 `note` 会给出该错误。如果组装可能留下不完整的资产，或组装结果不明，工具即使在自动模式下也会停止。请在重试前检查项目资产。
+预设保留其年龄和皮肤纹理。服装样式会调整支持改色的服装颜色。`hero` 使用 Optimized High，`game` 使用 Medium，`crowd` 使用 Low，`cinematic` 使用 Cinematic 管线。工具验证组装后的蓝图后才会为项目启用 Creator，并返回 `/Game/MetaHumans/<name>` 中的可编辑角色和蓝图。如果项目中已有同名的人物，MetaHuman 的名称后会[加上一个编号](../game-addons/README.zh.md)。如果组装已完成但 Unreal 在过程中记录了错误，结果的 `note` 会给出该错误。如果组装可能留下不完整的资产，或组装结果不明，工具即使在自动模式下也会停止。请在重试前检查项目资产。
 
 生成 MakeHuman 模型之前，插件会拒绝无法接收它的项目：更新版本 Unreal Engine 的项目；旧版本的项目，直到调用像[保存资产的工具](#the-tools)那样传入 `convert: true`；[构建版本不能运行](#which-projects-run)的项目；以及已有同名角色的项目。
 
@@ -125,7 +125,7 @@ WASD Engine 只运行自己的 [Unreal Engine 5.9.0 构建版本](../../../wasde
 
 <a id="play-steps"></a>
 
-`unreal_play` 的一个步骤先执行动作，再等待，然后截图。给出 `events`、`python`（也可以写作 `code`）和 `console` 中几种的步骤按给出的顺序执行它们，并在给出 `wait` 的位置等待。一个事件可以同时做几件事，例如在移动鼠标时按住一个键，然后 `wait`；它可以用 Unreal 的键名指称鼠标左键、右键、中键或滚轮，也可以像 Godot 的事件那样写明种类。`shot` 为文字时也作该步骤的标签。调用会忽略步骤没有的字段，并在结果中写出它的名称；但在没有动作或截图的步骤中会拒绝它，因为该字段可能正是要表达这些内容。各步骤共享 120 秒实际时间；如果它们的等待与事件之间的等待合计再加 60 秒更长，则取后者，除非调用给出 `timeout_seconds`。`unreal_logs` 或 `unreal_tools` 的 `limit` 以及 `timeout_seconds` 超出范围时，取范围内最接近的值；`unreal_edit` 的一次调用可以用 `arguments`、`params`、`parameters` 或 `input` 代替 `args` 给出其工具的参数。
+`unreal_play` 的一个步骤先执行动作，再等待，然后截图。给出 `events`、`python`（也可以写作 `code`）和 `console` 中几种的步骤按给出的顺序执行它们，并在给出 `wait` 的位置等待。一个事件可以同时做几件事，例如在移动鼠标时按住一个键，然后 `wait`；它可以用 Unreal 的键名指称鼠标左键、右键、中键或滚轮，也可以像 Godot 的事件那样写明种类。`shot` 为文字时也作该步骤的标签。调用会忽略步骤没有的字段，并在结果中写出它的名称；但在没有动作或截图的步骤中会拒绝它，因为该字段可能正是要表达这些内容。各步骤共享 120 秒实际时间；如果它们的等待与事件之间的等待合计再加 60 秒更长，则取后者，除非调用给出 `timeout_seconds`。`unreal_logs` 或 `unreal_tools` 的 `limit` 以及 `timeout_seconds` 超出范围时，取范围内最接近的值；`unreal_edit` 的一次调用可以用 `arguments`、`params`、`parameters` 或 `input` 代替 `args` 给出其工具的参数。工具也接受 agent 为其参数使用的[其他名称](../game-mcp/README.zh.md#relative-paths-of-a-call)，例如以 `actions` 代表 `unreal_play` 的 `steps`，以 `query` 代表 `unreal_tools` 的 `search`，以 `script` 代表 `unreal_python` 的 `code`。
 
 <a id="which-projects-run"></a>
 

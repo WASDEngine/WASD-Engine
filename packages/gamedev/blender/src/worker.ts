@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { nodeMachine, runAppMcpServer, shippedRuntimeRoot, type AppWorkerScope } from '@deepseek-ai/dsh-app-mcp'
 import { BlenderWorkers, nodeBlenderSetupHost, parseServerOptions } from './environment.ts'
 import { BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
+import { SCENE_KEEPING } from './kept-scene.ts'
 import { ModelHandOvers } from './model-uploads.ts'
 import { materializeModelLibrary, SourceCopies } from './models.ts'
 import { PATH_ARGUMENTS } from './paths.ts'
@@ -26,6 +27,7 @@ async function main(): Promise<void> {
       instructions: BLENDER_INSTRUCTIONS,
       workerScript: new URL('../py/wasd_blender_worker.py', import.meta.url),
       pathArguments: PATH_ARGUMENTS,
+      stateKeeping: SCENE_KEEPING,
       parseOptions: parseServerOptions,
       workers: (options, dependencies) => {
         const workers = new BlenderWorkers(options, {

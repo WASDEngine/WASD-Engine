@@ -143,7 +143,7 @@ describe('argument bounds', () => {
   it('bounds execute_python code and timeouts by the tool call budget', () => {
     expect(schema('execute_python').safeParse({ code: '' }).success).toBe(false)
     expect(schema('execute_python').safeParse({ code: 'x = 1', timeout_seconds: 900 }).success).toBe(true)
-    expect(schema('execute_python').safeParse({ code: 'x = 1', timeout_seconds: 901 }).success).toBe(false)
+    expect(schema('execute_python').parse({ code: 'x = 1', timeout_seconds: 901 })).toMatchObject({ timeout_seconds: 900 })
     expect(schema('execute_python').safeParse({ code: 'x = 1', timeout_seconds: 1.5 }).success).toBe(false)
     expect(schema('execute_python').safeParse({ code: 'x = 1', timeout_seconds: 0 }).success).toBe(false)
   })
@@ -486,7 +486,7 @@ describe('render', () => {
     expect(calls[0]!.options.timeoutMs).toBe(860_000)
     expect(calls[0]!.params.time_limit).toBe(800)
     expect(schema('render').safeParse({ timeout_seconds: 900 }).success).toBe(true)
-    expect(schema('render').safeParse({ timeout_seconds: 901 }).success).toBe(false)
+    expect(schema('render').parse({ timeout_seconds: 901 })).toEqual({ timeout_seconds: 900 })
     expect([renderSamplingSeconds(40_000), renderSamplingSeconds(1_000), renderSamplingSeconds(100)]).toEqual([30, 1, 1])
   })
 
@@ -530,7 +530,7 @@ describe('run_script', () => {
     expect(schema('run_script').safeParse({ script: '/work/bake.py', runs: [] }).success).toBe(false)
     expect(schema('run_script').safeParse({ script: '/work/bake.py', runs: [{ name: 'x'.repeat(61) }] }).success).toBe(false)
     expect(schema('run_script').safeParse({ script: '/work/bake.py', timeout_seconds: 900 }).success).toBe(true)
-    expect(schema('run_script').safeParse({ script: '/work/bake.py', timeout_seconds: 901 }).success).toBe(false)
+    expect(schema('run_script').parse({ script: '/work/bake.py', timeout_seconds: 901 })).toMatchObject({ timeout_seconds: 900 })
   })
 
   it('runs one run with the default time limit and the call budget, and fails when it did not finish', async () => {

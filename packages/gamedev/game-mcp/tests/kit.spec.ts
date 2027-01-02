@@ -39,12 +39,15 @@ describe('the kit entry', () => {
     expect([...seen].map(file => file.slice(SOURCE.length + 1)).sort()).toEqual([
       'asset-library.ts',
       'download.ts',
+      'given-arguments.ts',
       'kit.ts',
       'offer.ts',
+      'path-arguments.ts',
       'plugin-kit.ts',
       'project-tools.ts',
       'reserve.ts',
       'run-set.ts',
+      'set-call.ts',
       'sheet.ts',
     ])
     expect([...outside].filter(specifier => !specifier.startsWith('node:'))).toEqual([])

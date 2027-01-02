@@ -16,7 +16,7 @@ import { untilAborted } from './command.ts'
 import { CREATOR, creatorStatus } from './creator.ts'
 import { ownFunction, type UnrealEditor } from './editor.ts'
 import type { UnrealEngine } from './engine.ts'
-import { argumentError, EditorRefusal, UNREAL_ERROR, UnrealError, UnsavedChangesError } from './errors.ts'
+import { EditorRefusal, UNREAL_ERROR, UnrealError, UnsavedChangesError } from './errors.ts'
 import { exists, listFolder, parseJson, readUnrealText, removeUnneeded, unrealTextBytes } from './files.ts'
 import type { UnrealHost } from './game-tools.ts'
 import { refuseNewerProject } from './project-release.ts'
@@ -47,7 +47,9 @@ const Descriptor = z.looseObject({
   Plugins: z.array(z.looseObject({ Name: z.string(), Enabled: z.boolean().optional() })).optional(),
 })
 
-const Failure = z.object({ ok: z.literal(false), reason: z.string().min(1), fallback: z.boolean().optional() })
+const Failure = z.object({
+  ok: z.literal(false), reason: z.string().min(1), fallback: z.boolean().optional(), taken: z.string().startsWith('/Game/').optional(),
+})
 const CreatorReply = z.union([Failure, z.object({
   ok: z.literal(true), character: z.string().startsWith('/Game/MetaHumans/'), blueprint: z.string().startsWith('/Game/MetaHumans/'),
   preset: z.string().optional(), note: z.string().optional(),
@@ -160,7 +162,10 @@ async function run(
     const reply = (creator ? CreatorReply : ImportReply).safeParse(value)
     if (!reply.success) throw new UnrealError('The Unreal editor returned no recognizable character result.', UNREAL_ERROR.editor)
     const result = reply.data
-    if (!result.ok) return { ok: false, reason: withErrors(result.reason), ...result.fallback === false ? { fallback: false } : {} }
+    if (!result.ok) {
+      const { reason, fallback, taken } = result
+      return { ok: false, reason: withErrors(reason), ...fallback === false ? { fallback } : {}, ...taken === undefined ? {} : { taken } }
+    }
     if ('mesh' in result) return result
     // Also for a call that is gone, since the person is in the project now.
     await enableCreator(editor.project.file)
@@ -234,22 +239,20 @@ async function clearAssets(editor: UnrealEditor, unsaved: boolean, folder: strin
  * @param built - whether the GLB is there already and waits for its import, which looks at the person's folder itself.
  * @param convert - whether the user agreed to convert a project of an older Unreal Engine.
  * @param signal - cancellation.
+ * @returns the folder of the project's people that has the name already, as Unreal calls it.
  * @throws {UnrealError} `UNREAL_PROJECT` for a project that no editor opens, such as one of a newer Unreal Engine, with C++
- *   code, or with a plugin that is missing, and for one of an older Unreal Engine before the user agreed, and
- *   `UNREAL_ARGUMENT` for a name that the project's people have already.
+ *   code, or with a plugin that is missing, and for one of an older Unreal Engine before the user agreed.
  */
 export async function checkHumanImport(
   host: Pick<UnrealHost, 'allowChanges' | 'check'>, version: string, projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal,
-): Promise<void> {
+): Promise<string | undefined> {
   const project = await resolveProject(projectDir, undefined, signal)
   await refuseNewerProject(project, version)
   await host.check(project, signal)
   if (!convert) await host.allowChanges(project, false, signal)
   const folder = join(project.dir, assetFolder(name, false))
   // The import deletes what an earlier one left unfinished.
-  if (!built && await exists(folder, 'folder') && !await isUnfinished(folder)) {
-    throw argumentError(`/Game/People/${name} already exists. Choose a new name.`)
-  }
+  return !built && await exists(folder, 'folder') && !await isUnfinished(folder) ? `/Game/People/${name}` : undefined
 }
 
 /**

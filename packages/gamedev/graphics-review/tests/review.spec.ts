@@ -126,6 +126,22 @@ describe('graphics_review', () => {
     ].join('\n'))
   })
 
+  it('takes its arguments under other names, and a description for both the work and what the image shows', async () => {
+    current = await compose()
+    await png(join(current.work, 'forest.png'), 800, 450)
+    current.models.reply = textReply(NOTES)
+    const result = await review(current, { path: 'forest.png', type: 'Batch', name: 'forest level', description: 'the level at dusk', style: 'cozy low-poly' })
+    expect(result.isError).toBe(false)
+    const alone = await review(current, { screenshot: 'forest.png', work: 'dungeon props', goal: 'cozy low-poly' })
+    expect(alone.isError).toBe(false)
+    const words = current.models.requests.map(request => (request.messages[0]?.content[1] as TextBlock).text.split('\n'))
+    expect(words[0]).toEqual([
+      'Image: forest.png, 800x450 px.', 'Work under review: forest level', 'Review of this work: 1 of 3', 'What it shows: the level at dusk',
+      'The look the game is going for: cozy low-poly',
+    ])
+    expect(words[1]?.slice(1, 4)).toEqual(['Work under review: dungeon props', 'Review of this work: 1 of 3', 'What it shows: dungeon props'])
+  })
+
   it('sends the reviewer the review before in a later one, with what the agent says it changed and which notes it left', async () => {
     current = await compose()
     await png(join(current.work, 'hero.png'), 640, 360)

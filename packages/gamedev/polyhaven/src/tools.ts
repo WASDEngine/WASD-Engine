@@ -16,7 +16,8 @@ import { PolyHavenError, requestStatus } from './errors.ts'
 import { downloadOptions, MAP_FORMATS, planDownload, type DownloadOptions } from './files.ts'
 import type { PolyHavenAsset, PolyHavenAssetKind } from './types.ts'
 import {
-  ATTACHED_IMAGE_SCHEMA, checkedInteger, savedCounts, shownPreview, WRITTEN_FILES_SCHEMA, type PreviewSurface,
+  ATTACHED_IMAGE_SCHEMA, checkedInteger, LIBRARY_ARGUMENT_NAMES, savedCounts, shownPreview, takesOtherForms, WRITTEN_FILES_SCHEMA,
+  type PreviewSurface,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 
 /** License of every Poly Haven asset, as an SPDX identifier. */
@@ -532,5 +533,5 @@ export function polyHavenToolDefinitions(host: PolyHavenToolHost, surface: PolyH
         authors: authorsOf(asset),
       }
     },
-  })]
+  })].map(definition => takesOtherForms(definition, LIBRARY_ARGUMENT_NAMES))
 }

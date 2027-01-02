@@ -416,10 +416,14 @@ class ColorTest(unittest.TestCase):
         self.assertEqual(plan.parse_color((0.2, 0.3, 0.4, 1.0), 'flat: color'), (0.2, 0.3, 0.4))
         self.assertEqual(plan.srgb_hex(grey), '#808080')
 
-    def test_0_to_255_values_are_refused_with_the_fix(self):
-        with self.assertRaisesRegex(ValueError, '^material: color: color channels go from 0 to 1; got .*divide 0-255 '
-                                                'values by 255'):
-            plan.parse_color((200, 100, 50), 'material: color')
+    def test_whole_numbers_from_16_to_255_are_srgb_and_other_numbers_above_the_most_are_refused_with_the_fix(self):
+        self.assertEqual(plan.parse_color((200, 100, 50), 'material: color'), plan.parse_color('#c86432', 'material: color'))
+        self.assertEqual(plan.parse_color((255.0, 0, 1), 'pbr: tint', 4), plan.parse_color('#ff0001', 'pbr: tint'))
+        self.assertEqual(plan.parse_color((1.5, 4, 0), 'pbr: tint', 4), (1.5, 4, 0))
+        for value, most in (((2, 1, 0), 1), ((200.5, 100, 50), 1), ((256, 0, 0), 1), ((5, 1, 1), 4)):
+            with self.subTest(value), self.assertRaisesRegex(
+                    ValueError, f'^material: color: color channels go from 0 to {most}; got .*divide 0-255 values by 255'):
+                plan.parse_color(value, 'material: color', most)
         with self.assertRaisesRegex(ValueError, "^eye: color: a hex color is '#rrggbb'"):
             plan.parse_color('#12345', 'eye: color')
         with self.assertRaisesRegex(ValueError, '^tint: color is \\(r, g, b\\)'):

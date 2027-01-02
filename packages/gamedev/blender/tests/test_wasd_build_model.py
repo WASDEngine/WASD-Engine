@@ -268,6 +268,31 @@ class BuildModelTest(unittest.TestCase):
             with open(os.path.join(out, 'report.json')) as file:
                 self.assertEqual([color['kind'] for color in json.load(file)['colors']], [kind])
 
+    def test_values_in_other_forms_build_what_they_mean_and_a_size_that_was_replaced_is_noted(self):
+        built = {}
+        for name, lines in (('exact', ["options(atlas=256)", "red = material('painted_metal', color='#c83c28', rough=0.5)",
+                                       "box('Crate', (0.4, 0.4, 0.4), mat=red)",
+                                       "tube('Handle', [(0, 0, 0.2), (0, 0, 0.5)], 0.02, sides=6, mat=material('steel'))"]),
+                            ('near', ["options(atlas=250, max_atlas=4096)", "material = material('Painted Metal', color=(200, 60, 40), roughness=0.5)",
+                                      "box('Crate', (0.4, 0.4, 0.4), at=None, rot=None, material=material)",
+                                      "tube('Handle', [(0, 0, 0.2), (0, 0, 0.5)], radius=0.02, segments=6, mat=material('metal'))"])):
+            script = os.path.join(self.folder, f'{name}.py')
+            with open(script, 'w') as file:
+                file.write('\n'.join(['from wasd_model import *', *lines, '']))
+            spec = self.model_spec(name, script)
+            code, out, log = self.run_driver(spec, name)
+            self.assertEqual(code, 0, log[-3000:])
+            with open(os.path.join(out, 'report.json')) as file:
+                report = json.load(file)
+            # The one material that they share is named after the model.
+            colors = [dict(color, material=None) for color in report['colors']]
+            built[name] = {'triangles': glb_triangles(spec['glb']), 'colors': colors,
+                           'notes': [note for note in report['notes'] if note.startswith('options')]}
+        sizes = 'is one of 256, 512, 1024, 2048'
+        self.assertEqual(built['near'].pop('notes'), [f'options: atlas {sizes}: took 256 for 250.', f'options: max_atlas {sizes}: took 2048 for 4096.'])
+        self.assertEqual(built['exact'].pop('notes'), [])
+        self.assertEqual(built['near'], built['exact'])
+
     def test_paint_wears_down_to_metal(self):
         surfaces = os.path.join(MODELS, 'surfaces.py')
         shares = {}

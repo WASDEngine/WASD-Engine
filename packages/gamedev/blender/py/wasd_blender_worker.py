@@ -51,6 +51,7 @@ import platform
 import runpy
 import select
 import signal
+import struct
 import sys
 import threading
 import time
@@ -125,6 +126,18 @@ RNA_TYPE_NAMES = {
 }
 
 _MISSING = object()
+
+MODEL_STATE_MODULE = 'wasd_model.common'
+"""The module that holds what the model kit knows of the model being built, once executed code imported the kit."""
+
+KEPT_SCENE = 'scene.blend'
+"""Name of the file that a worker saves its scene in for the worker after it."""
+
+UNKEPT_COLLECTIONS = frozenset(('all_ids', 'libraries', 'screens', 'window_managers', 'workspaces'))
+"""Collections of ``bpy.data`` that hold no data of the scene, or hold the data of the others once more."""
+
+GLOBAL_FILEPATH = (80, 1024)
+"""Where a .blend file's GLOB block names the file that the scene belongs to: bytes before the path, and for it."""
 
 
 class ParamError(ValueError):
@@ -1628,12 +1641,86 @@ def _addons_module(addons):
 
 
 def _fresh_namespace():
-    """The ``execute_python`` namespace before any code ran: the preloaded modules only."""
+    """The ``execute_python`` namespace before any code ran: the preloaded modules and the types of mathutils only."""
     return {
         '__name__': '__wasd__', '__builtins__': builtins,
         'bpy': bpy, 'bmesh': bmesh, 'mathutils': mathutils, 'json': json, 'math': math,
+        **{name: getattr(mathutils, name) for name in ('Vector', 'Matrix', 'Euler', 'Quaternion', 'Color')},
         'wasd_addons': sys.modules['wasd_addons'],
     }
+
+
+def _file_state(path):
+    """Tells one version of the file at ``path`` from the next; None when no file is there. It is text, since a number loses
+    digits of the time on its way through JSON."""
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return f'{found.st_size}:{found.st_mtime_ns}'
+
+
+def _pack_passing_images():
+    """Pack the images into the scene whose pixels the next worker would not find: painted ones, those whose file lies in
+    this worker's folder for temporary files, which goes with the worker, and those whose file is gone already."""
+    # Not among the imports above: some Pythons open a file for it, which takes the free REPLY_FD of a script run by hand.
+    import tempfile
+    passing = os.path.realpath(tempfile.gettempdir()) + os.sep
+    for image in bpy.data.images:
+        if image.library is not None or image.source == 'VIEWER':
+            continue
+        if not image.is_dirty:
+            if image.source != 'FILE' or image.packed_file is not None or not image.filepath:
+                continue
+            path = os.path.realpath(bpy.path.abspath(image.filepath))
+            there = os.path.isfile(path)
+            if there and not path.startswith(passing) or not there and not image.has_data:
+                continue
+            if not there:
+                # Blender packs the pixels in memory, instead of the file, only of an image that was painted on.
+                image.pixels[0] = image.pixels[0]
+        image.pack()
+
+
+def _keep_unused_data():
+    """Give a fake user to the data that nothing uses, which Blender leaves out of files. Returns its names, by the
+    collection of ``bpy.data`` that holds it."""
+    kept = {}
+    for name in dir(bpy.data):
+        collection = getattr(bpy.data, name)
+        if name in UNKEPT_COLLECTIONS or not isinstance(collection, bpy.types.bpy_prop_collection):
+            continue
+        unused = [block for block in collection if block.users == 0 and block.library is None]
+        for block in unused:
+            block.use_fake_user = True
+        if unused:
+            kept[name] = [block.name for block in unused]
+    return kept
+
+
+def _own_object_count():
+    """How many objects the scene's file holds itself, unlike those that it links from others, which may change."""
+    return sum(1 for obj in bpy.data.objects if obj.library is None)
+
+
+def _name_scene_file(path, file):
+    """Have the uncompressed .blend file at ``path`` name ``file`` as the file that its scene belongs to, as Blender's
+    auto-save files do, so that ``recover_auto_save`` opens the scene under that path and finds what it links relative to
+    it. Blender leaves the name empty in every other file that it writes."""
+    with open(path, 'r+b') as blend:
+        start = blend.read(12)
+        # From Blender 5.0 on, the start of a file gives its own length, and its blocks have 64-bit lengths.
+        long_blocks = start[7:9].isdigit()
+        layout = '<4siQqq' if long_blocks else '<4siQii'
+        blend.seek(int(start[7:9]) if long_blocks else len(start))
+        while True:
+            block = struct.unpack(layout, blend.read(struct.calcsize(layout)))
+            if block[0] == b'GLOB':
+                break
+            blend.seek(block[3 if long_blocks else 1], os.SEEK_CUR)
+        before, size = GLOBAL_FILEPATH
+        blend.seek(before, os.SEEK_CUR)
+        blend.write(os.fsencode(file).ljust(size, b'\0'))
 
 
 class Worker:
@@ -1653,7 +1740,11 @@ class Worker:
         self.clean = True
         self.restored = False
         self.unsaved = False
+        self.untouched = True
         self.next_checkpoint = 1
+        self.own_modules = set(bpy.context.preferences.addons.keys())
+        self.file_state = None
+        self._note_file_states()
         self._start_scene()
 
     # Checkpoint model: ``steps`` mirrors Blender's undo stack (0 is the opened state, positive
@@ -1661,12 +1752,28 @@ class Worker:
     # is the active step, ``clean`` means the scene equals the active step, and ``restored`` means
     # undo already returned to the active step, so the next undo steps further back. ``unsaved``
     # means a tool may have changed the scene since it was opened, created, or saved; Blender's own
-    # ``bpy.data.is_dirty`` cannot tell, since every undo step sets it and saving does not clear it.
+    # ``bpy.data.is_dirty`` cannot tell, since every undo step sets it and saving does not clear it. ``untouched`` means
+    # that the scene is still the one that the worker started with, and that no code ran. ``file_state`` is the version of
+    # the scene's file that the scene was last opened from or saved to.
+
+    def _note_file_states(self):
+        """Keep ``file_state`` up to date, also when executed code opens or saves files."""
+        worker = self
+
+        @bpy.app.handlers.persistent
+        def wasd_note_file(path='', *_args):
+            # A copy that is saved elsewhere leaves the scene's own file as it was.
+            if path == bpy.data.filepath:
+                worker.file_state = _file_state(path)
+
+        bpy.app.handlers.load_post.append(wasd_note_file)
+        bpy.app.handlers.save_post.append(wasd_note_file)
 
     def _changed(self):
         self.clean = False
         self.restored = False
         self.unsaved = True
+        self.untouched = False
 
     def _push(self, label, number):
         bpy.ops.ed.undo_push(message=label)
@@ -1677,13 +1784,17 @@ class Worker:
             self.steps.pop(0)
         self.position = len(self.steps) - 1
 
+    def _defined_names(self):
+        """The names that executed code defined or imported, sorted, without ``result``, which every call resets anyway."""
+        fresh = _fresh_namespace()
+        return sorted(name for name, value in self.namespace.items() if name != 'result' and fresh.get(name, _MISSING) is not value)
+
     def _start_scene(self):
         """Begin a scene that was just opened or created: clear the names that executed code
         defined, start the checkpoint model over, and count the scene as unchanged. Returns the
-        cleared names, sorted, without ``result``, which every call resets anyway."""
-        fresh = _fresh_namespace()
-        cleared = sorted(name for name, value in self.namespace.items() if name != 'result' and fresh.get(name, _MISSING) is not value)
-        self.namespace = fresh
+        cleared names."""
+        cleared = self._defined_names()
+        self.namespace = _fresh_namespace()
         self.unsaved = False
         self.steps = []
         self.position = -1
@@ -1706,6 +1817,7 @@ class Worker:
         them returns garbage and writing through them corrupts the new data or crashes Blender. A
         load that fails before it replaced the data keeps the names and the checkpoints."""
         data = bpy.data.as_pointer()
+        self.untouched = False
         try:
             load()
         except Exception:
@@ -1928,7 +2040,76 @@ class Worker:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             bpy.ops.wm.save_as_mainfile(filepath=path, check_existing=False)
         self.unsaved = False
+        self.untouched = False
         return {'path': path, 'bytes': os.path.getsize(path)}
+
+    def keep_scene(self, params):
+        """Save the scene as it is in the folder ``directory``, for the worker after this one, whose ``reopen_scene`` takes
+        the returned ``scene``. This worker stops next, so the scene changes as the save needs it: images that the next
+        worker would not find are packed into the file, and data that nothing uses gets a fake user. Returns None when the
+        scene is still the one that the worker started with."""
+        args = Args('keep_scene', params, ('directory',))
+        path = os.path.join(args.path('directory'), KEPT_SCENE)
+        if self.untouched:
+            return None
+        _ensure_object_mode()
+        _pack_passing_images()
+        unused = _keep_unused_data()
+        kit = sys.modules.get(MODEL_STATE_MODULE)
+        model, lost_tints = (None, 0) if kit is None else kit.kept()
+        file = bpy.data.filepath
+        # Relative paths stay relative to the scene's own file, under whose path the next worker opens the scene.
+        bpy.ops.wm.save_as_mainfile(filepath=path, copy=True, check_existing=False, compress=False, relative_remap=False)
+        if file:
+            _name_scene_file(path, file)
+        names = self._defined_names()
+        return {
+            'scene': {
+                'path': path, 'file': file or None, 'file_state': self.file_state, 'unsaved': self.unsaved,
+                'objects': _own_object_count(), 'unused': unused, 'model': model, 'addons': self.addons.enabled(),
+                'modules': sorted(name for name in bpy.context.preferences.addons.keys()
+                                  if name not in self.own_modules and not name.startswith(f'bl_ext.{ADDON_REPO_MODULE}.')),
+            },
+            'bytes': os.path.getsize(path), 'cleared': names[:NAME_LIMIT], 'cleared_count': len(names), 'lost_tints': lost_tints,
+        }
+
+    def reopen_scene(self, params):
+        """Open the scene that ``keep_scene`` of an earlier worker saved as it was there: under the path of the file that it
+        belongs to, or as one that was never saved, with the same add-ons enabled, except those that cannot be enabled
+        any more, with its unsaved changes still counted as such, and with what ``wasd_model`` knew of the model being
+        built. ``file_change`` of the reply tells whether the scene's file is no longer the one that the scene had."""
+        args = Args('reopen_scene', params, ('path', 'file', 'file_state', 'unsaved', 'objects', 'unused', 'model', 'addons', 'modules'))
+        path = args.path('path', exists=True)
+        file = args.text('file')
+        file_state = args.text('file_state')
+        self.addons.ids = list(params['addons'])
+        self.addons.restore()
+        for module in params['modules']:
+            addon_utils.enable(module, default_set=True, persistent=True)
+
+        def load():
+            if file is None:
+                bpy.ops.wm.read_homefile(filepath=path, load_ui=False)
+            else:
+                bpy.ops.wm.recover_auto_save(filepath=path, use_scripts=False)
+            for collection, names in params['unused'].items():
+                for name in names:
+                    getattr(bpy.data, collection)[name, None].use_fake_user = False
+
+        self._replace_scene(load)
+        # Blender falls back to its default scene for a file it cannot read, and says so on its output only.
+        if bpy.data.filepath != (file or '') or _own_object_count() != params['objects']:
+            raise RuntimeError(f'Blender did not open the scene that was saved in {path}')
+        if params['model'] is not None:
+            importlib.import_module(MODEL_STATE_MODULE).restore(params['model'])
+        self.unsaved = args.flag('unsaved', True)
+        # An undo has nothing to return to, as the checkpoints are gone, and has to say so.
+        self.restored = True
+        # The scene is still the one from before, also for the worker after this one.
+        self.file_state = file_state
+        now = _file_state(file) if file_state is not None else None
+        file_change = None if now == file_state else 'gone' if now is None else 'changed'
+        return {'file': file, 'unsaved': self.unsaved, 'file_change': file_change}
 
     def import_file(self, params):
         args = Args('import_file', params, ('path',))
@@ -2185,6 +2366,7 @@ class Worker:
     def checkpoint(self, params):
         Args('checkpoint', params, ())
         self._require_undo('checkpoint')
+        self.untouched = False
         _ensure_object_mode()
         number = self.next_checkpoint
         self._push(f'Checkpoint {number}', number)
@@ -2238,6 +2420,8 @@ METHODS = {
     'new_scene': Worker.new_scene,
     'open_blend': Worker.open_blend,
     'save_blend': Worker.save_blend,
+    'keep_scene': Worker.keep_scene,
+    'reopen_scene': Worker.reopen_scene,
     'import_file': Worker.import_file,
     'export_gltf': Worker.export_gltf,
     'export_file': Worker.export_file,

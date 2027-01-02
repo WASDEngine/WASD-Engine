@@ -26,7 +26,7 @@ it.each([
   expect(lines[0]).toBe('config_version=5')
   expect(lines).toContain(`config/features=PackedStringArray(${features})`)
   expect(parseProjectSettings(project.text)).toEqual({ name: 'Space "Frogs" \\ 2' })
-  const { engine } = godotMcpProvider({} as never, () => Promise.resolve({ kind: 'libgodot', state: 'ready' }), release)
+  const { engine } = godotMcpProvider({ startLimitMs: 0 } as never, () => Promise.resolve({ kind: 'libgodot', state: 'ready' }), release)
   const named = [...String(engine?.newProject).matchAll(/[a-z0-9_/]+\/[a-z_]+=(?:"[^"]*"|\d+)/gu)].map(([setting]) => setting)
   expect(named).toHaveLength(7)
   for (const setting of named) expect(lines).toContain(setting)

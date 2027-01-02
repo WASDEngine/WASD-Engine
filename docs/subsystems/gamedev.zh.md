@@ -27,7 +27,7 @@ WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundl
 | Blender 的 MCP 服务器，即在 Host 可执行文件下运行的包内构建产物 `lib/worker.js`，源码启动时则是通过 tsx 运行的 `src/worker.ts` | MCP 客户端，依据插件注册的服务器条目启动 | MCP 客户端关闭连接时，例如插件被 dispose（资源释放）之后 | 通过 stdio 与 MCP 客户端通信；通过 stdin 与文件描述符 3 与其工作进程通信 |
 | Blender 工作进程 | MCP 服务器，在 Session 第一次发现该 Session 没有运行中工作进程的工具调用时启动 | 自行退出、服务器关闭，或服务器因超时、协议违规、调用被取消、`workerIdleTimeoutMs` 内没有调用而停止它、在另一个 Session 的调用等待工作进程时因已有 `workerReclaimIdleMs` 没有调用而停止它、为另一个 Session 的工作进程释放内存而停止它，或在其 Session 的某个工具要求时（如 `close_session`）停止它时 | 与其 MCP 服务器通信 |
 | Godot 游戏 | `ctx.godot` 通过 `ctx.subprocess` 启动，每次运行一个 | 运行被停止或游戏退出时；连接关闭时 harness 脚本也会退出游戏，`godot_runner` 会随 Host 进程一起退出 | 通过一条回环 TCP 连接与 `ctx.godot` 通信 |
-| Godot 导入步骤、脚本检查、脚本或 Web 导出 | `ctx.godot`：导入步骤在运行之前、在项目自上次导入以来有改动的 `godot_check` 或 `godot_script` 之前，以及每次 `ctx.godot.importProject` 调用时启动；检查在每次 `godot_check` 调用时启动；脚本在每次 `godot_script` 调用的每次运行时启动；导出在每次 Web 导出时启动；检查、供其他插件使用的导入与脚本之前的导入，以及导出，最多同时运行 `maxHeadlessProcesses` 个，脚本运行最多同时运行脚本上限个，即 `maxScripts`，按 `scriptMemoryBytes` 与 `scriptCores` 降低 | Godot 完成时，或 `importTimeoutMs`（导出为 `exportTimeoutMs`）到期后 | 无；`ctx.godot` 读取其输出 |
+| Godot 导入步骤、脚本检查、脚本或 Web 导出 | `ctx.godot`：导入步骤在运行之前、在项目自上次导入以来有改动的 `godot_check` 或 `godot_script` 之前，以及每次 `ctx.godot.importProject` 调用时启动；检查在每次 `godot_check` 调用时启动；脚本在每次 `godot_script` 调用的每次运行时启动；导出在每次 Web 导出时启动；检查、供其他插件使用的导入与脚本之前的导入，以及导出，最多同时运行 `maxHeadlessProcesses` 个，脚本运行最多同时运行脚本上限个，即 `maxScripts`，按 `scriptMemoryBytes` 与 `scriptCores` 降低 | Godot 完成时，或 `importTimeoutMs`（导出为 `exportTimeoutMs`）到期后，或 `importSilenceMs` 内没有输出时 | 无；`ctx.godot` 读取其输出 |
 
 ## 应用 MCP 服务器
 
@@ -35,7 +35,7 @@ Blender 以及今后的包在 MCP 工具之后运行的任何应用，都采用�
 
 1. Host 插件调用 `registerAppMcpPlugin`，它检查插件的路径设置，并在插件生命周期内向 `ctx.mcpManager`（[MCP](mcp.zh.md)）注册一个 stdio 服务器条目。该条目用 Host 自身的可执行文件运行包的服务器入口（在 Desktop 应用中，`ELECTRON_RUN_AS_NODE=1` 使该可执行文件以 Node 运行；源码启动注册 TypeScript 入口时则通过 tsx 运行），并把插件配置作为一个 base64url JSON 参数传入。
 2. 服务器入口调用 `runAppMcpServer`。服务器进程响应 MCP 工具发现时不会启动应用，因此无论应用是否已安装，工具都会列出。MCP 客户端以 `mcp__<server>__<tool>` 公开这些工具，并把服务器的说明加入系统提示词。
-3. 服务器列出一项实验性能力，使 Host 的 MCP 客户端在每次工具调用中注明发起调用的 Session 及其工作目录，相对路径从该目录开始；子 agent 以自己的 Session 发起调用，未注明 Session 的调用（例如通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent 的调用）共用一个工作进程，已连接 agent 给出 `project` 的调用则以该 agent 在该游戏项目中的 Session 发起，同时给出 `session` 名称时以其中同名的 Session 发起。Session 的第一次工具调用会准备应用、把工作进程脚本复制出包，并在 `<dataRoot>/workers/` 下该工作进程自己的文件夹中为该 Session 启动一个工作进程；Blender 可能先用 uv 安装 `bpy` 模块，并把用户资源放在工作进程的文件夹中。`WorkerPool` 为每个 Session 提供一个 `WorkerSupervisor`，它针对该 Session 的工作进程及其应用状态逐个执行该 Session 的调用，不同 Session 的工作进程同时运行。工作进程逐个启动。`workerIdleTimeoutMs` 内没有调用的工作进程会停止。服务器最多运行[进程上限](#process-limits)对本机允许的工作进程数：拥有工作进程的 Session 达到该数时，其他 Session 的调用按到达顺序等待某个工作进程停止或退出，或等到某个工作进程已有 `workerReclaimIdleMs` 没有调用，此时这类工作进程中最久未用的那个停止，由等待的调用占用其位置；正在运行调用、或在这段时间内运行过调用的工作进程不会为此停止；调用的等待至多持续 `toolCallTimeoutMs` 减去 30 s 后其预算剩下的时间，之后以 `WORKER_TIMEOUT` 失败，不会执行；等待过的调用以完整的预算执行。每次启动都先要求电脑有 `minAvailableMemoryBytes` 的可用内存；不足时，它按最久未使用优先停止其他 Session 的空闲工作进程，再最多等待 `memoryWaitMs`，内存仍然不足时以 `LOW_MEMORY` 失败。被停止工作进程的 Session 会在下一次调用时得知状态已丢失：每个工具都声明其调用是否需要先前调用留下的状态，需要该状态的工具调用不执行而失败，不需要的工具调用（例如 Blender 的 `new_scene`）在新的工作进程中执行，其结果以该通知开头。关于启动的信息（例如应用版本或首次使用时的安装）会出现在该 Session 下一个工具结果的文本之前。
+3. 服务器列出一项实验性能力，使 Host 的 MCP 客户端在每次工具调用中注明发起调用的 Session 及其工作目录，相对路径从该目录开始；子 agent 以自己的 Session 发起调用，未注明 Session 的调用（例如通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent 的调用）共用一个工作进程，已连接 agent 给出 `project` 的调用则以该 agent 在该游戏项目中的 Session 发起，同时给出 `session` 名称时以其中同名的 Session 发起。Session 的第一次工具调用会准备应用、把工作进程脚本复制出包，并在 `<dataRoot>/workers/` 下该工作进程自己的文件夹中为该 Session 启动一个工作进程；Blender 可能先用 uv 安装 `bpy` 模块，并把用户资源放在工作进程的文件夹中。`WorkerPool` 为每个 Session 提供一个 `WorkerSupervisor`，它针对该 Session 的工作进程及其应用状态逐个执行该 Session 的调用，不同 Session 的工作进程同时运行。工作进程逐个启动。`workerIdleTimeoutMs` 内没有调用的工作进程会停止。服务器在没有调用运行时停止的工作进程，若其应用能够保存状态（如 Blender），会先保存状态，由该 Session 的下一个工作进程加载（[保留状态](../../packages/gamedev/app-mcp/README.zh.md#kept-state)）。服务器最多运行[进程上限](#process-limits)对本机允许的工作进程数：拥有工作进程的 Session 达到该数时，其他 Session 的调用按到达顺序等待某个工作进程停止或退出，或等到某个工作进程已有 `workerReclaimIdleMs` 没有调用，此时这类工作进程中最久未用的那个停止，由等待的调用占用其位置；正在运行调用、或在这段时间内运行过调用的工作进程不会为此停止；调用的等待至多持续 `toolCallTimeoutMs` 减去 30 s 后其预算剩下的时间，之后以 `WORKER_TIMEOUT` 失败，不会执行；等待过的调用以完整的预算执行。每次启动都先要求电脑有 `minAvailableMemoryBytes` 的可用内存；不足时，它按最久未使用优先停止其他 Session 的空闲工作进程，再最多等待 `memoryWaitMs`，内存仍然不足时以 `LOW_MEMORY` 失败。状态未能保留时，被停止工作进程的 Session 会在下一次调用时得知这一点：每个工具都声明其调用是否需要先前调用留下的状态，需要该状态的工具调用不执行而失败，不需要的工具调用（例如 Blender 的 `new_scene`）在新的工作进程中执行，其结果以该通知开头。关于启动的信息（例如应用版本或首次使用时的安装）会出现在该 Session 下一个工具结果的文本之前。
 4. 每个工具向同名的工作进程方法发送一个请求，并把回复转换为文本和图像。Blender 的 `run_script` 则在独立的 Blender 进程中运行 Python 文件，可运行一次或在自己的上限内同时运行多次，并把每次调用的输出和文件保存在 `<dataRoot>/script-runs/` 下的一个文件夹中（[脚本运行](../../packages/gamedev/blender/README.zh.md#script-runs)）；`edit_video` 以同样的方式运行包内的视频渲染器，在 Blender 的视频序列编辑器中把片段、解说和音乐剪成 `.mp4` 文件（[视频剪辑](../../packages/gamedev/blender/README.zh.md#video-edits)）；`build_models` 也以同样的方式运行其驱动脚本，每个模型一次，整批的总览图再一次（[模型构建](../../packages/gamedev/blender/README.zh.md#model-builds)）。工作进程报告的异常不会影响工作进程及其状态。调用期间发生超时、协议违规或退出时，工作进程会被停止，该调用失败并说明工作进程的状态已丢失；工作进程在两次调用之间退出，或正在运行的调用被取消时，该 Session 的下一次调用会像第 3 步所述的停止之后一样得知此事。该 Session 之后第一次实际执行的调用会启动新的工作进程。
 5. stdin 关闭、MCP 传输因 stdout 写入失败或收到的消息超出读取缓冲区而自行关闭，或者收到 SIGTERM 或 SIGINT 时，服务器停止其所有工作进程并退出；重复的信号不会中断这一关闭过程。
 
@@ -124,7 +124,7 @@ Desktop 应用和 npm 包中都没有运行时。已配置但不是可用文件�
 
 1. 查找项目：`project` 参数，即相对于 Session 工作目录的文件夹或 `project.godot` 路径；未给出时，在工作目录下至多三层文件夹内，按名称顺序广度优先查找最浅的 `project.godot`，并跳过 `.git`、`node_modules`、`.godot` 与 `.agents`。`scene` 必须指向已存在的 `res://` 文件，或是 `uid://` 引用。
 2. 解析运行时，把 `wasd_harness.gd` 与 `wasd_check.gd` 复制出包，停止该 Session 的当前运行，并检查运行数量上限。
-3. 设置了 `importBeforeRun` 时，等待 Host 对该项目的其他导入步骤、检查和 Web 导出结束，然后在 `importTimeoutMs` 内运行 `--headless --path <project> --import`。其中以 `ERROR:`、`SCRIPT ERROR:`、`SHADER ERROR:` 与 `WARNING:` 开头的行会成为 `import` 日志条目；非零退出会追加一条警告，说明导入的资源可能不完整，启动继续进行。
+3. 设置了 `importBeforeRun` 时，等待 Host 对该项目的其他导入步骤、检查和 Web 导出结束，然后在 `importTimeoutMs` 内运行 `--headless --path <project> --import`，并在它 `importSilenceMs` 内没有输出任何内容时停止它。其中以 `ERROR:`、`SCRIPT ERROR:`、`SHADER ERROR:` 与 `WARNING:` 开头的行会成为 `import` 日志条目；非零退出会追加一条警告，说明导入的资源可能不完整，启动继续进行。
 4. 在 `127.0.0.1` 的临时端口上监听，并生成一个由 32 位十六进制数字组成的令牌。
 5. 在项目文件夹中用下方的 Godot 参数启动游戏，不带 `ELECTRON_RUN_AS_NODE`，stdout 与 stderr 各至多收集 `processOutputBytes` 字节。
 6. 在 `startTimeoutMs` 内，harness 脚本按 [harness 协议](#harness-protocol)所述连接并完成认证，运行随即变为 `running`。
@@ -179,7 +179,7 @@ harness 日志记录器至多保留 4,000 条未发送条目，超出时丢弃�
 | `pause`、`resume` | 无 | `paused`、`frame` | `requestTimeoutMs` |
 | `step` | `frames`（1 到 100,000）；可选的 `timeoutMs` | `frames`、`seconds`、`frame`、`paused`、`timedOut`、`cancelled` | 无；它携带 `timeoutMs`，即按每秒 10 帧计的帧数加上 `requestTimeoutMs` |
 | `wait` | `frames` 或 `seconds`；可选的 `timeoutMs` | `frames`、`seconds`、`frame`、`paused`、`timedOut`、`cancelled` | 无；它携带 `timeoutMs`，即其秒数（或按每秒 10 帧计的帧数）加上 `requestTimeoutMs` |
-| `eval` | `expression`、`node` | `value`、`valueType` | `requestTimeoutMs` |
+| `eval` | `expression` 或 `code`、`node`、`timeoutMs`、`stoppable` | `value`、`valueType` | 请求的 `timeoutMs`，用于 await 的内容 |
 | `tree` | `node`、`depth`（0 到 64，默认 6）、`maxNodes`（1 到 5,000，默认 400） | `tree`、`truncated` | `requestTimeoutMs` |
 | `locate` | `target`：控件的文本，或以 `/` 开头的节点路径 | `found` 及 `path`、`class`、`text`、`x` 与 `y`（控件中心的窗口像素坐标）和 `disabled`；或 `found: false` 及 `reason`（`no_match`、`missing`、`not_control`、`elsewhere`、`hidden`）；两者都带有 `buttons`，即至多 20 个可见按钮的文本 | `requestTimeoutMs` |
 | `performance` | 测量帧的 `seconds`（0.1 到 60），其后剖析脚本的 `scriptSeconds`（0 到 60）；可选的 `timeoutMs` | `seconds`、`frames`、`droppedFrames`、`pausedFrames`、`physicsSteps`、`streamedFrames`、逐帧的 `series`、`monitorsStart`、`monitorsEnd`、`custom`、`nodes`、`context`、`scriptProfiler`、`scripts`、`scriptSeconds`、`scriptFrames`、`timedOut`、`cancelled` | 无；它携带两个时间窗的 `timeoutMs` 再加 `requestTimeoutMs` |
@@ -191,11 +191,11 @@ harness 日志记录器至多保留 4,000 条未发送条目，超出时丢弃�
 - 没有期限的请求，在 `ctx.godot` 等待期间若 harness 连续 `requestTimeoutMs` 没有发送任何内容，仍会失败；帧、状态、日志与 `busy` 都算作活动。有 `busy` 报告到达时，有期限的请求会等待主循环再次运行，而不是在期限到达时失败；一旦这些报告表明一帧已忙碌 `busyTimeoutMs`，所有等待中的请求都会失败，在另一条消息结束这一帧之前发出的请求也是如此。`ctx.godot` 放弃一个等待、单步或输入请求时（因为其调用方已中止，或 harness 已沉默或一直忙碌），除非运行正在停止，否则会发送带该请求 id 的 `cancel`。
 - 截图回答在其 JSON 结果与图像都到达后才算完整，两者顺序不限；音频回答与其采集也是如此。截图与帧以像素尺寸显示游戏窗口：根视口位于项目的拉伸模式与宽高比放置它的位置，窗口显示黑边的地方为黑色，因此在完整尺寸下，图像像素就是同一位置的窗口像素。harness 随后把图像缩小到宽度至多 `maxWidth` 像素，并以每秒实际时间至多 `fps` 帧推流，游戏暂停或 `Engine.time_scale` 为 0 时也是如此。
 - `step` 让游戏恢复运行，运行指定的帧数，然后暂停它；`pause`、`resume` 或更新的 `step` 会以 `cancelled: true` 结束正在进行的单步，游戏在 `pause` 之后保持暂停，在其余情况下保持运行。`wait` 计入其到达之后运行的帧，而其 `seconds` 只计入未暂停的游戏时间，该时间受 `Engine.time_scale` 缩放。带 `timeoutMs` 的 `wait`、`step` 或 `input` 请求在其到达后经过这么多毫秒的实际时间时结束（一帧第一秒之后的时间不计入），以 `timedOut: true` 回答已运行的部分；以这种方式结束的单步会暂停游戏。`cancel` 以同样的方式、以 `cancelled: true` 结束 id 为 `request` 的待处理请求，并以 `cancelled` 回答是否有这样的请求在等待。运行到结束的请求把 `timedOut` 与 `cancelled` 都回答为 false。
-- `eval` 以输入 `tree`、`root` 与 `scene`（当前场景）解析 Godot `Expression`，并在 `node` 上运行；未给出 `node` 时在当前场景上运行。
+- `eval` 以输入 `tree`、`root` 与 `scene`（当前场景）解析 Godot `Expression`，并在 `node` 上运行；未给出 `node` 时在当前场景上运行。`Expression` 会拒绝、会忽略其中一部分，或含有它不认识的名称的 `expression` 改为作为 `code` 运行，其中该节点拥有的名称从该节点读取（[详情](../../packages/gamedev/godot/README.zh.md#views-and-recordings)）。
 - `performance` 先在 `seconds` 内测量帧；`scriptSeconds` 为正且运行时带有 `WASDEngineRuntime` 单例时，再用 `scriptSeconds` 剖析脚本，并以 `[签名, 调用次数, 总微秒数, 自身微秒数]` 条目回答 `scripts`，引擎方法的条目紧跟在调用它的函数之后，不含 harness 自身的函数。`audio` 用 Master 总线效果链末尾的 `AudioEffectCapture` 采集该总线的混音，采集在总线音量之前，`masterVolumes` 以 `[采集的帧, 音量 dB, 是否静音]` 列出开始时以及每次变化后的音量。两者都像 `wait` 一样在其 `timeoutMs` 到达或收到 `cancel` 时提前结束，并以截至当时测得或采集到的内容作答。
 - `ctx.godot` 以 `id` 0 发送 `quit`，并且不等待其回答。
 - `locate` 最多访问 50,000 个节点（包括内部子节点），范围是根视口以及 Godot 嵌入游戏窗口中的可见窗口（例如对话框和弹出菜单），并跳过其他视口，结果中用 `elsewhere` 指出；文本匹配的优先级依次为：完全匹配的按钮、完全匹配的控件、忽略大小写匹配的按钮、忽略大小写匹配的控件，同等匹配时以树顺序中的最后一个为准。
-- harness 在每次应答之前清空其日志缓冲区，因此请求的代码打印的行会先于其应答到达 Host。因错误而停止的 `eval` 代码，其错误应答带有 `script`，即消息中所列条目所属的 `res://wasd_eval_<n>.gd` 路径；工具在结尾报告中恰好略去这些条目。编译为单个表达式、且唯一错误为 `Trying to get a return value of a method that returns "void"` 的 `eval` 代码应答 null，该错误也不会留在日志中。等待中的 `eval` 代码在其 `timeoutMs` 过去或有 `cancel` 指名它时以错误作答，并继续运行，除非其请求带有 `stoppable: true`（`godot_play` 发送步骤的代码时即如此）：此时 harness 释放运行该代码的节点，代码在其等待处结束。
+- harness 在每次应答之前清空其日志缓冲区，因此请求的代码打印的行会先于其应答到达 Host。因错误而停止的 `eval` 代码，其错误应答带有 `script`，即消息中所列条目所属的 `res://wasd_eval_<n>.gd` 路径；工具在结尾报告中恰好略去这些条目。编译为单个表达式、且唯一错误为 `Trying to get a return value of a method that returns "void"` 的 `eval` 代码应答 null，该错误也不会留在日志中。等待中的 `eval` 代码在其 `timeoutMs` 过去或有 `cancel` 指名它时以错误作答，并继续运行，除非其请求带有 `stoppable: true`（每个 `expression` 与 `godot_play` 步骤的代码的请求都带有它）：此时 harness 释放运行该代码的节点，代码在其等待处结束。
 - **无人显示的游戏的帧率。** 无窗口游戏连接后、其最后一个视图结束后，或其最后一个请求结束后经过 `hiddenDelayMs`（默认 30 秒），`ctx.godot` 会向它发送带 `hiddenFps`（默认 10）的 `pace`。视图是指“游戏”标签页显示运行画面期间持有的 `godot.view` 流，或帧流。新视图以及除 `pace` 与 `stream` 之外的任何请求都会先发送 `maxFps` 为 0 的 `pace`，因此请求以游戏自身的帧率运行。harness 通过在每帧开始时等待来保持该上限，从不把它写入 `Engine.max_fps`，因为游戏可能保存并恢复该值。有窗口的游戏（Linux 与 Windows 上）从不受此限制。
 - **无人显示的游戏的呈现。** 无窗口游戏只在有显示器显示它时呈现其帧：显示器即“游戏”标签页显示运行画面期间持有的 `godot.view` 流。没有显示时，`ctx.godot` 发送带 `present: false` 的 `pace`，harness 把根视口从屏幕上分离，让它每帧更新到其纹理中（截图与帧流读取该纹理），并把 `Engine.max_fps` 限制为屏幕的刷新率，与呈现时的节奏相同。呈现要等待窗口服务器，而另一个进程大量呈现帧时，窗口服务器会迟迟才归还窗口的帧，因此在另一个呈现帧的游戏旁边呈现的游戏会一次卡顿数百毫秒。
 
@@ -242,9 +242,9 @@ harness 日志记录器至多保留 4,000 条未发送条目，超出时丢弃�
 
 ### 脚本检查
 
-脚本通过项目的导入数据解析 `class_name` 类、`uid://` 路径和已导入的资源，因此，当这些数据可能比项目文件旧时，`godot_check` 会先运行运行前的导入步骤，即在 `importTimeoutMs` 内运行 `--headless --path <project> --import`：插件加载以来该项目还没有开始过以退出码 0 结束的导入、项目数据文件夹中缺少类缓存 `global_script_class_cache.cfg`，或者导入读取的某个文件的修改时间或状态变更时间晚于最近一次这样的导入的开始时间。对项目的遍历跳过 Godot 导入所跳过的内容，[包 README](../../packages/gamedev/godot/README.zh.md#tools) 列出了这些内容。导入异常退出或超时时，检查不会失败，而是在结果开头加一条警告。`ctx.godot` 逐个执行同一项目的导入步骤、检查和 Web 导出，并在内存中保存这些开始时间。
+脚本通过项目的导入数据解析 `class_name` 类、`uid://` 路径和已导入的资源，因此，当这些数据可能比项目文件旧时，`godot_check` 会先运行运行前的导入步骤，即在同样的两个限制内运行 `--headless --path <project> --import`：插件加载以来该项目还没有开始过以退出码 0 结束的导入、项目数据文件夹中缺少类缓存 `global_script_class_cache.cfg`，或者导入读取的某个文件的修改时间或状态变更时间晚于最近一次这样的导入的开始时间。对项目的遍历跳过 Godot 导入所跳过的内容，[包 README](../../packages/gamedev/godot/README.zh.md#tools) 列出了这些内容。导入异常退出或超时时，检查不会失败，而是在结果开头加一条警告。`ctx.godot` 逐个执行同一项目的导入步骤、检查和 Web 导出，并在内存中保存这些开始时间。
 
-随后，检查不运行游戏，而是在一个无界面进程中加载脚本：`--headless --path <project> --script <wasd_check.gd> -- <res:// paths>`，至多 400 个脚本，期限为 `importTimeoutMs`。[`wasd_check.gd`](../../packages/gamedev/godot/runtime/wasd_check.gd) 绕过资源缓存加载每个脚本；脚本位于 `res://addons/` 下的某个文件夹中时，先加载 `plugin.cfg` 指定的脚本，就像编辑器先加载扩展的插件一样；并为每个脚本打印一行；`ctx.godot` 读取以该标记开头的行：
+随后，检查不运行游戏，而是在一个无界面进程中加载脚本：`--headless --path <project> --script <wasd_check.gd> -- <res:// paths>`，至多 400 个脚本，时间限制与导入相同。[`wasd_check.gd`](../../packages/gamedev/godot/runtime/wasd_check.gd) 绕过资源缓存加载每个脚本；脚本位于 `res://addons/` 下的某个文件夹中时，先加载 `plugin.cfg` 指定的脚本，就像编辑器先加载扩展的插件一样；并为每个脚本打印一行；`ctx.godot` 读取以该标记开头的行：
 
 ```text
 WASD_CHECK {"path": "<res path>", "loaded": <boolean>, "errors": [{"level": "<level>", "message": "<text>", "file": "<res path>", "line": <line>, "function": "<name>"}]}
@@ -1198,6 +1198,14 @@ async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Prom
 async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>
 
 /**
+ * The time limit of a tool call that may first import a project or start its game, for the tools of other plugins on
+ * the Host, such as one that runs {@link runInstances}.
+ * @param seconds - the longest time that the call itself needs.
+ * @returns milliseconds.
+ */
+limitAfterStart(seconds: number): number
+
+/**
  * Run a group of headless instances of a project at once, each running the main scene with environment entries of
  * its own, such as a multiplayer game's server and its clients in a local test. The group first imports the project
  * when its import data may be outdated, and holds one of the `maxHeadlessProcesses` slots and the project's import
@@ -1802,10 +1810,11 @@ Ask whether an Unreal project can take a rigged GLB, before one is built for it.
  *   the project is then no reason against it.
  * @param convert - whether the user agreed to convert a project of an older Unreal Engine.
  * @param signal - cancels the question.
- * @returns once it can, also without an Unreal provider; rejects with the reason, such as a conversion that the user
- *   has not agreed to.
+ * @returns the folder of the project's assets that has the name already, such as `/Game/People/Ari`; undefined once the
+ *   project can take the GLB, also without an Unreal provider. Rejects with any other reason against it, such as a
+ *   conversion that the user has not agreed to.
  */
-'game-mcp/check-unreal-human'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<void>
+'game-mcp/check-unreal-human'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<string | undefined>
 ```
 
 Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)

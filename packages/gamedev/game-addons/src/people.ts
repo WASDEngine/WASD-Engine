@@ -63,8 +63,11 @@ export function shownPath(project: PeopleProject, path: string): string {
 /** Why nothing was imported into an Unreal project. */
 export const NO_EDITOR = 'Unreal Engine tools are unavailable in this Host.'
 
+/** Most characters of a name. */
+const MAX_NAME = 32
+
 /** What a tool says of its argument for the name. */
-export const NAME_RULE = 'ASCII letter then up to 31 letters, digits or underscores.'
+export const NAME_RULE = `ASCII letter then up to ${MAX_NAME - 1} letters, digits or underscores.`
 
 /**
  * Refuse a name that cannot be a file's and an asset's on every system.
@@ -72,8 +75,30 @@ export const NAME_RULE = 'ASCII letter then up to 31 letters, digits or undersco
  * @throws {ToolArgsError} for such a name.
  */
 export function checkName(name: string): void {
-  if (!/^[A-Za-z][A-Za-z0-9_]{0,31}$/u.test(name) || /^(?:con|prn|aux|nul|com\d|lpt\d|none)$/iu.test(name)) {
-    throw new ToolArgsError(['Use an asset name of 1–32 letters, digits or underscores starting with a letter, such as Ari. Avoid reserved file names.'])
+  if (!/^[A-Za-z]\w*$/u.test(name) || name.length > MAX_NAME || /^(?:con|prn|aux|nul|com\d|lpt\d|none)$/iu.test(name)) {
+    throw new ToolArgsError([`Use an asset name of 1–${MAX_NAME} letters, digits or underscores starting with a letter, such as Ari. Avoid reserved file names.`])
+  }
+}
+
+/**
+ * A name with a number, for a model whose own name another one has.
+ * @param name - the name.
+ * @param number - the number.
+ * @returns the two, with the name cut where they would be too long together.
+ */
+export function numberedName(name: string, number: number): string {
+  const end = `_${number}`
+  return `${name.slice(0, MAX_NAME - end.length)}${end}`
+}
+
+/** The refusal of a name that another model of the project has, or gets from another call. */
+export class NameTaken extends ToolArgsError {
+  /**
+   * @param by - what has the name, as a clause.
+   * @param advice - what the calling agent can do about it.
+   */
+  constructor(readonly by: string, advice: string) {
+    super([`${by}. ${advice}`])
   }
 }
 
@@ -160,13 +185,49 @@ export async function importUnreal(
   }
 }
 
-/** Whether an Unreal project still has an asset, which the user may have deleted since its import. */
-async function hasAsset(folder: string, asset: string): Promise<boolean> {
+/**
+ * Ask whether an Unreal project still has an asset, which the user may have deleted since its import.
+ * @param folder - the project's folder.
+ * @param asset - the asset's package, such as `/Game/People/Ari/Ari`.
+ * @returns whether its file is there.
+ */
+export async function hasAsset(folder: string, asset: string): Promise<boolean> {
   const file = join(folder, 'Content', `${asset.slice('/Game/'.length)}.uasset`)
   return await stat(file).then(found => found.isFile(), () => false)
 }
 
-/** What is left to do for a finished GLB and to say of it. */
+/**
+ * Write down in the project what a later call may ask for.
+ * @param folder - the project's folder.
+ * @param name - the record's file name.
+ * @param record - what it says.
+ * @returns whether it could be written.
+ */
+export async function writeRecord(folder: string, name: string, record: object): Promise<boolean> {
+  try {
+    await writeFileAtomic(join(await projectFolder(folder, STATE_DIR), name), `${JSON.stringify(record)}\n`, { mode: 0o644 })
+    return true
+  } catch (_unwritable) {
+    // What the record is about is finished; without it, a repeated call only gets or asks for a new name.
+    return false
+  }
+}
+
+/**
+ * Read a record of an earlier call.
+ * @param folder - the project's folder.
+ * @param name - the record's file name.
+ * @returns what it says; undefined when there is none, or a damaged one.
+ */
+export async function readRecord(folder: string, name: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(join(folder, STATE_DIR, name), 'utf8'))
+  } catch (_none) {
+    return undefined
+  }
+}
+
+/** What is remembered of a finished GLB: what is left to do for it and to say of it. */
 export interface PendingRig<Rig> {
   /** What its provider returned besides the path. */
   readonly rig: Rig
@@ -174,6 +235,8 @@ export interface PendingRig<Rig> {
   readonly addons: readonly string[]
   /** The mesh, once Unreal has imported it. */
   readonly mesh?: string | undefined
+  /** Whether a call has said that the model is imported. */
+  readonly told?: boolean | undefined
 }
 
 /** The choices that a GLB is built from, among them the name of its asset. */
@@ -182,8 +245,8 @@ interface Choices {
 }
 
 /**
- * The records of finished GLBs of one kind, each with the choices that the GLB was built from. One stays until a call has
- * said that the model is imported, so that repeating the call builds nothing.
+ * The records of finished GLBs of one kind, each with the choices that the GLB was built from, so that repeating the call
+ * builds nothing. One stays at least until a call has said that the model is imported.
  */
 export class PendingRigs<Rig extends { readonly bytes: number }> {
   /**
@@ -200,16 +263,9 @@ export class PendingRigs<Rig extends { readonly bytes: number }> {
    * @returns whether the record could be written.
    */
   async keep(folder: string, spec: Choices, pending: PendingRig<Rig>): Promise<boolean> {
-    const { rig, addons, mesh } = pending
-    try {
-      const file = join(await projectFolder(folder, STATE_DIR), this.file(spec.name))
-      const kept = { spec, rig, ...addons.length === 0 ? {} : { addons }, ...mesh === undefined ? {} : { mesh } }
-      await writeFileAtomic(file, `${JSON.stringify(kept)}\n`, { mode: 0o644 })
-      return true
-    } catch (_unwritable) {
-      // The GLB is finished; without the record, a repeated call only asks for a new name.
-      return false
-    }
+    const { rig, addons, mesh, told = false } = pending
+    const kept = { spec, rig, ...addons.length === 0 ? {} : { addons }, ...mesh === undefined ? {} : { mesh }, ...told ? { told } : {} }
+    return await writeRecord(folder, this.file(spec.name), kept)
   }
 
   /**
@@ -229,26 +285,20 @@ export class PendingRigs<Rig extends { readonly bytes: number }> {
   }
 
   /**
-   * Find the GLB that an earlier call built without saying that it is imported.
+   * Find the GLB that an earlier call built and remembered.
    * @param folder - the project's folder.
    * @param spec - the choices.
    * @param glb - the file that is there.
    * @returns what is remembered; undefined when the file was built from other choices or is no such GLB.
    */
   async find(folder: string, spec: Choices, glb: string): Promise<PendingRig<Rig> | undefined> {
-    let kept: unknown
-    try {
-      kept = JSON.parse(await readFile(join(folder, STATE_DIR, this.file(spec.name)), 'utf8'))
-    } catch (_none) {
-      // ENOENT: no GLB of that name waits. A damaged file names none either.
-      return undefined
-    }
     const { data } = z.object({
       spec: z.unknown(), rig: this.rig, addons: z.array(z.string()).exactOptional(), mesh: z.string().startsWith('/Game/').exactOptional(),
-    }).safeParse(kept)
+      told: z.boolean().exactOptional(),
+    }).safeParse(await readRecord(folder, this.file(spec.name)))
     if (data === undefined || JSON.stringify(data.spec) !== JSON.stringify(spec)) return undefined
     if ((await lstat(glb)).size !== data.rig.bytes) return undefined
-    return { rig: data.rig, addons: data.addons ?? [], mesh: data.mesh }
+    return { rig: data.rig, addons: data.addons ?? [], mesh: data.mesh, told: data.told }
   }
 
   /**
@@ -260,7 +310,8 @@ export class PendingRigs<Rig extends { readonly bytes: number }> {
    * @param signal - cancellation.
    * @returns the finished GLB of an earlier call with the same choices, with its mesh while Unreal has that; undefined
    *   when the name is free.
-   * @throws {ToolArgsError} when another GLB has the name; the Unreal tools' error for a project that can take none.
+   * @throws {NameTaken} when another GLB has the name, or another person in an Unreal project; the Unreal tools' error for
+   *   a project that can take none.
    */
   async open(
     ctx: Context, project: PeopleProject, spec: Choices, convert: boolean, signal: AbortSignal,
@@ -269,11 +320,12 @@ export class PendingRigs<Rig extends { readonly bytes: number }> {
     const path = await projectEntry(folder, `${PEOPLE}/${spec.name}.glb`)
     const pending = path === undefined ? undefined : await this.find(folder, spec, path)
     if (path !== undefined && pending === undefined) {
-      throw new ToolArgsError([`${projectRelative(root, await realpath(path).catch(() => path))} exists. Choose a new name.`])
+      throw new NameTaken(`${projectRelative(root, await realpath(path).catch(() => path))} exists`, 'Choose a new name.')
     }
     const mesh = pending?.mesh !== undefined && await hasAsset(folder, pending.mesh) ? pending.mesh : undefined
     if (engine === 'unreal' && mesh === undefined) {
-      await ctx.serial('game-mcp/check-unreal-human', folder, spec.name, pending !== undefined, convert, signal)
+      const taken = await ctx.serial('game-mcp/check-unreal-human', folder, spec.name, pending !== undefined, convert, signal)
+      if (taken !== undefined) throw new NameTaken(`${taken} exists`, 'Choose a new name.')
     }
     return path === undefined || pending === undefined ? undefined : { ...pending, path, mesh }
   }
@@ -333,7 +385,7 @@ async function hand<Value>(made: Promise<Made<Value>>, signal: AbortSignal): Pro
  * @param signal - the call's cancellation, which ends the wait at once.
  * @param make - makes it.
  * @returns what was made.
- * @throws {ToolArgsError} while another call makes one of that name from other choices.
+ * @throws {NameTaken} while another call makes one of that name from other choices.
  */
 export async function makeOnce<Value>(
   manager: GameAddonToolHost['manager'], project: PeopleProject, name: string, choices: string, signal: AbortSignal,
@@ -345,7 +397,7 @@ export async function makeOnce<Value>(
   const key = `${project.root}\n${name.toLowerCase()}`
   for (let other = people.get(key); other !== undefined; other = people.get(key)) {
     if (!other.signal.aborted && other.choices !== choices) {
-      throw new ToolArgsError([`Another call is still making ${name}. Wait until it is done, or choose another name.`])
+      throw new NameTaken(`Another call is still making ${name}`, 'Wait until it is done, or choose another name.')
     }
     await settled(other.made, signal)
     // A call that was stopped, also during this wait, leaves the person to this one, unless its editor finished it.

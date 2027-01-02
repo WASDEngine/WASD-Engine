@@ -15,7 +15,7 @@ import { GodotCodeError, GodotRequestError, MAX_INPUT_EVENTS, type EvalReply, ty
 import { captureWithInput, checkSaveArgs, holdSaveFile, savingTo, screenshotAfter } from './screenshot-capture.ts'
 import {
   AUDIO_SECONDS, BOOLEAN, boundedInteger, clamp, CODE_SECONDS, DIGEST_SCHEMA, ENDED_SCHEMA, ENTRY_SCHEMA, EVENT_SCHEMA, gameEnd,
-  IMAGE_OBJECT, INTEGER, invoke, LEVELS, PERFORMANCE_SECONDS, PRINTED_SCHEMA, SCREENSHOT_SCHEMA, STRING, windowEvents,
+  IMAGE_OBJECT, INTEGER, invoke, LEVELS, limitAfterStart, PERFORMANCE_SECONDS, PRINTED_SCHEMA, SCREENSHOT_SCHEMA, STRING, windowEvents,
 } from './tool-parts.ts'
 import {
   describeEnd, describeOutcome, formatDigest, formatLogEntry, formatPrinted, imageBlocks, PRINTED_CHARS, PRINTED_LINES, screenshotBlocks,
@@ -63,13 +63,14 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
   return [
     defineTool({
       name: 'godot_eval',
-      description: 'Evaluate a Godot Expression in the running game and return its value, for example scene.get_node("Player").position, '
-        + 'or run GDScript code there with code. In an expression, the names scene (the current scene), root, tree, the engine singletons '
-        + 'such as Input, OS, and ResourceLoader, and the autoloads are defined; method calls without a base run on node, or on the current scene. '
-        + 'code runs as the body of a function, so it may declare variables, loop, use lambdas and await, and set up a capture or test '
-        + 'without changing the game\'s files; it returns its value with return, and a single expression returns its value.',
+      description: 'Evaluate a GDScript expression in the running game and return its value, for example scene.get_node("Player").position, '
+        + 'or run GDScript code there with code. Both know scene (the current scene), root, tree, the engine singletons such as Input, OS, and '
+        + 'ResourceLoader, the autoloads, and the classes. In an expression, names without a base, such as position or get_children(), are '
+        + 'those of node, or of the current scene. code runs as the body of a function, so it may declare variables and functions, loop, use '
+        + 'lambdas and await, and set up a capture or test without changing the game\'s files; it returns its value with return, and a single '
+        + 'expression returns its value.',
       parameters: {
-        expression: { type: 'string', description: 'A Godot Expression. Give expression or code.' },
+        expression: { type: 'string', description: 'A GDScript expression. Give expression or code.' },
         code: {
           type: 'string',
           description: 'GDScript statements, indented as a function body; tree, root, scene (the current scene), and node (the object at the node path, else the current scene) are defined, get_tree() works, and await waits for signals such as get_tree().process_frame.',
@@ -77,7 +78,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
         node: { type: 'string', description: 'Node path of the base object, for example /root/Main/Player.' },
         timeout_seconds: {
           type: 'number',
-          description: `code: real seconds to wait for code that awaits, from ${CODE_SECONDS.min} to ${CODE_SECONDS.max}; the code keeps running after them. Default: ${CODE_SECONDS.default}.`,
+          description: `Real seconds to wait for what awaits, from ${CODE_SECONDS.min} to ${CODE_SECONDS.max}; code keeps running after them, and an expression stops. Default: ${CODE_SECONDS.default}.`,
         },
         screenshot: { type: 'boolean', description: 'Capture a screenshot after the evaluation, to see what it changed.' },
       },
@@ -107,7 +108,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
           ...value.screenshot === undefined ? [] : screenshotBlocks(value.screenshot),
         ],
       },
-      timeoutMs: (CODE_SECONDS.max + 60) * 1000,
+      timeoutMs: limitAfterStart(host, CODE_SECONDS.max + 60),
       async execute(args, exec) {
         if ((args.expression === undefined) === (args.code === undefined)) throw argumentError('Give either expression or code.')
         const source = (args.expression ?? args.code) as string
@@ -125,7 +126,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
           let reply: EvalReply
           try {
             reply = args.code === undefined
-              ? await run.evaluate(source, args.node, exec.signal)
+              ? await run.evaluate(source, args.node, seconds * 1000, exec.signal)
               : await run.runCode(source, args.node, seconds * 1000, exec.signal)
           } catch (error) {
             exec.signal.throwIfAborted()

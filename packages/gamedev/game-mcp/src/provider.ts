@@ -13,6 +13,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { ArgumentNames } from './given-arguments.ts'
 
 /** A JSON object, such as a tool's arguments or JSON Schema. */
 export type JsonObject = { [key: string]: JsonValue }
@@ -151,6 +152,8 @@ export interface GameMcpTool {
   readonly description?: string
   /** JSON Schema of the arguments offered instead of the definition's parameters; an object schema. */
   readonly inputSchema?: JsonObject
+  /** Other names that agents give the arguments, which `prepare` and the definition get under their own names. */
+  readonly otherNames?: ArgumentNames
   /** Whether a call only reads state, which agents may use to skip approval prompts. */
   readonly readOnly?: boolean
   /** Also return the successful JSON object as MCP structuredContent when its JSON fits the result limit. */
@@ -373,12 +376,13 @@ export interface MakeHumanResult {
 
 /**
  * Editor asset paths on success. Failures can rule out a safe retry with another creator by setting fallback to false.
- * With unsaved, only unsaved changes in the editor were in the way, which the agent can save.
+ * With unsaved, only unsaved changes in the editor were in the way, which the agent can save. With taken, another character
+ * has the name, in that folder of the project's assets.
  */
 export type UnrealHumanResult =
   | { readonly ok: true; readonly character: string; readonly blueprint: string; readonly note?: string; readonly preset?: string }
   | { readonly ok: true; readonly mesh: string }
-  | { readonly ok: false; readonly reason: string; readonly fallback?: boolean; readonly unsaved?: boolean }
+  | { readonly ok: false; readonly reason: string; readonly fallback?: boolean; readonly unsaved?: boolean; readonly taken?: string }
 
 /** A character to make from drawings. */
 export interface CharacterSpec {
@@ -512,10 +516,11 @@ declare module '@deepseek-ai/cordis' {
      *   the project is then no reason against it.
      * @param convert - whether the user agreed to convert a project of an older Unreal Engine.
      * @param signal - cancels the question.
-     * @returns once it can, also without an Unreal provider; rejects with the reason, such as a conversion that the user
-     *   has not agreed to.
+     * @returns the folder of the project's assets that has the name already, such as `/Game/People/Ari`; undefined once the
+     *   project can take the GLB, also without an Unreal provider. Rejects with any other reason against it, such as a
+     *   conversion that the user has not agreed to.
      */
-    'game-mcp/check-unreal-human'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<void>
+    'game-mcp/check-unreal-human'(projectDir: string, name: string, built: boolean, convert: boolean, signal: AbortSignal): Promise<string | undefined>
     /**
      * Create and assemble a MetaHuman or import a rigged GLB through the project's Unreal editor. An import that did not
      * succeed and an assembly that was stopped leave nothing that stands in the way of the same call.

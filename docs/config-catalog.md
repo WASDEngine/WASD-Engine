@@ -3152,8 +3152,17 @@ export interface Config {
   streamMaxWidth: number
   /** Import the project's assets before each run. */
   importBeforeRun: boolean
-  /** Deadline of one import step, before a run or a check, and of the script loading of one `godot_check`, in milliseconds. */
+  /**
+   * Deadline of one import step, before a run or a check, and of the script loading of one `godot_check`, in
+   * milliseconds, however much they print.
+   */
   importTimeoutMs: number
+  /**
+   * Longest time in milliseconds in which an import step, or the script loading of a `godot_check`, may print nothing
+   * before it is stopped. Godot prints a line for each file it imports, so a project with many files imports for as
+   * long as it needs within `importTimeoutMs`.
+   */
+  importSilenceMs: number
   /** Deadline from launch until the game connects, in milliseconds. */
   startTimeoutMs: number
   /**

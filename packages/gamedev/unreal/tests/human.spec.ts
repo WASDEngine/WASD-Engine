@@ -117,7 +117,7 @@ describe('game_create_human in Unreal', () => {
 
   it('says before a build whether the project can take the person, and changes nothing of it', async () => {
     const made = await studio()
-    const check = (convert = false, built = false): Promise<void> =>
+    const check = (convert = false, built = false): Promise<string | undefined> =>
       made.ctx.serial('game-mcp/check-unreal-human', made.work, HUMAN.name, built, convert, going)
     const older = '{"EngineAssociation":"5.7"}'
     await writeFiles(made.work, { [PROJECT]: older })
@@ -132,7 +132,7 @@ describe('game_create_human in Unreal', () => {
     await writeFiles(made.work, { [PROJECT]: '{}' })
     await expect(check()).resolves.toBeUndefined()
     await writeFiles(made.work, { 'Content/People/Aria/Aria.uasset': '' })
-    await expect(check()).rejects.toMatchObject({ code: 'UNREAL_ARGUMENT', message: '/Game/People/Aria already exists. Choose a new name.' })
+    await expect(check()).resolves.toBe('/Game/People/Aria')
     // What an earlier import left unfinished goes away before the next one.
     await writeFiles(made.work, { [MARK]: '' })
     await expect(check()).resolves.toBeUndefined()
@@ -229,7 +229,7 @@ describe('game_create_human in Unreal', () => {
 
   it.each([
     { value: { ok: false, reason: 'No prepared preset.' }, fallback: undefined },
-    { value: { ok: false, reason: 'Choose a new name.', fallback: false }, fallback: false },
+    { value: { ok: false, reason: 'The preset and body type conflict. Choose one.', fallback: false }, fallback: false },
     { value: { ok: true, character: OUTPUT.character }, fallback: false },
     { value: MESH, fallback: false },
   ])('leaves the project alone and reports whether a fallback is safe for $value', async ({ value, fallback }) => {
@@ -421,7 +421,7 @@ describe('game_create_human in Unreal', () => {
     expect(await stopped).toEqual(OUTPUT)
     expect(await readdir(join(made.work, METAHUMANS, 'Aria'))).toEqual(['Common'])
     // The script of a later call finds the name taken, also once the other work is saved.
-    const taken = { ok: false, reason: '/Game/MetaHumans/Aria already exists. Choose a new name.', fallback: false } as const
+    const taken = { ok: false, reason: '/Game/MetaHumans/Aria already exists. Choose a new name.', fallback: false, taken: '/Game/MetaHumans/Aria' } as const
     await made.configure({ editor: { code: { get_dirty_map_packages: { value: false }, 'def create_human': { value: taken } } } })
     expect(await create(made)).toEqual(taken)
     expect(await readdir(join(made.work, METAHUMANS, 'Aria'))).toEqual(['Common'])

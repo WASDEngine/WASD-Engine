@@ -140,6 +140,18 @@ describe('image_generate with items', () => {
       .toEqual({ card: 'generic', kind: 'edit', title: '46 images in game/assets/icons' })
   }, TIMEOUT)
 
+  it('takes the fields of an item under other names, and the size in lower case', async () => {
+    const current = await composed()
+    const result = await callTool(current, 'image_generate', {
+      folder: 'art', items: [{ filename: 'i01.png', description: 'item 1' }, { output_path: 'i02.png', prompt: 'item 2', size: '2k' }],
+    })
+    expect(result.isError).toBe(false)
+    expect((await files(join(current.work, 'art'))).filter(name => /^i\d/u.test(name))).toEqual(['i01.png', 'i02.png'])
+    expect(current.api.requests.map(request => itemPrompt(request)).toSorted()).toEqual(['item 1', 'item 2'])
+    const refused = await callTool(current, 'image_generate', { folder: 'art', items: [{ path: 'i03.png' }] })
+    expect(text(refused)).toContain('missing required property "items[0].prompt"')
+  })
+
   it('shares the plugin\'s places between calls that run at once', async () => {
     const current = await composed()
     let open = (): void => {}
@@ -640,15 +652,14 @@ describe('image_generate with items', () => {
       [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', sheet: 'shots/taken.png' }, 'sheet exists: shots/taken.jpg. Pass another name.'],
       [{ items: numbered(3).map((item, index) => ({ ...item, path: ['a.png', 'b.png', 'c.png'][index], replace: index === 1 })), folder: 'icons' },
         '1 file exists: c.png. Pass replace: true or another path.'],
-      [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', sheet_small: 8 }, 'sheet_small must be an integer from 16 to 128.'],
-      [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', sheet_small: 129 }, 'sheet_small must be an integer from 16 to 128.'],
       [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', width: 16, height: 1024, sheet_small: 128 },
         'sheet_small 128 leaves no room on the picture for the images\' cells; pass a smaller sheet_small, or none.'],
       [{ items: [{ path: 'a.png', prompt: '  ' }], folder: 'icons' }, 'items[0] has no prompt.'],
       [{ items: [{ path: 'a.jpg', prompt: 'x', transparent: true }], folder: 'icons' }, 'items[0]: transparent needs a .png or .webp path.'],
       [{ items: numbered(49), folder: 'icons' }, 'items must hold 1 to 48 images; it holds 49.'],
-      [{ items: [{ path: 'a.png', prompt: 'x' }], prompt: 'x', path: 'a.png' }, 'Pass items for a set, or prompt and path for a single image.'],
-      [{ prompt: 'x', path: 'a.png', sheet: 'shots/new.jpg', match_first: true }, 'match_first, sheet go with items, not with prompt and path.'],
+      [{ items: [{ path: 'a.png', prompt: 'x' }], prompt: 'x', path: 'a.png' }, 'Pass items for a set, or prompt and path for a single image, '
+        + 'not both. Words for every image of a set go in style, and the folder of its paths in folder.'],
+      [{ prompt: 'x', path: 'a.jpg', folder: 'icons', sheet: 'icons/a.jpg' }, 'sheet names the same file as path.'],
     ]
     for (const [args, message] of cases) {
       const result = await callTool(current, 'image_generate', args)
@@ -658,6 +669,28 @@ describe('image_generate with items', () => {
     }
     expect(current.api.requests).toEqual([])
     expect(await files(current.work)).toEqual(before)
+  }, TIMEOUT)
+
+  it('makes the numbered picture of a single image whose call says how it looks', async () => {
+    const current = await composed()
+    const made = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png', folder: 'icons', sheet: 'shots/coin.png', match_first: true })
+    expect(made.isError, text(made)).toBe(false)
+    expect(made.value).toMatchObject({ set: { items: [{ number: 1, file: 'coin.png', path: join(current.work, 'icons', 'coin.png') }] } })
+    expect(text(made).split('\n').at(-1)).toContain(`Picture: ${join(current.work, 'shots', 'coin.jpg')} (`)
+    const small = await callTool(current, 'image_generate', { prompt: 'a gem', path: 'icons/gem.png', sheet_small: 400 })
+    expect(text(small).split('\n').at(-1)).toMatch(/, each image again at 128 px below\.$/u)
+    expect(current.api.requests).toHaveLength(2)
+  }, TIMEOUT)
+
+  it('takes an empty text or list, or a small copy of 0 pixels, for an argument that the call does not use', async () => {
+    const current = await composed()
+    const unused = { style: '', images: [], sheet: '', sheet_small: 0, sheet_color: '', match_first: false }
+    const single = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png', items: [], folder: '', ...unused })
+    expect(single.isError, text(single)).toBe(false)
+    expect(single.value).not.toHaveProperty('set')
+    const set = await callTool(current, 'image_generate', { prompt: '', path: '', items: [{ path: 'gem.png', prompt: 'a gem' }], folder: 'icons', ...unused })
+    expect(set.isError, text(set)).toBe(false)
+    expect(set.value).toMatchObject({ set: { items: [{ file: 'gem.png' }] } })
   }, TIMEOUT)
 
   it('replaces only the files whose items say so, and makes each image at the size its pixels need', async () => {

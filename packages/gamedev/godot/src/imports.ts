@@ -10,8 +10,8 @@ import { join, relative, resolve, sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { untilAborted } from './abort.ts'
 import { turnOffBlenderImport } from './blender-import.ts'
-import { runGodotCommand, type GodotCommandOutcome } from './command.ts'
-import { crashSummary, describeExit, formatSeconds } from './output.ts'
+import { describeTimeout, runGodotCommand, type GodotCommandOutcome } from './command.ts'
+import { crashSummary, describeExit } from './output.ts'
 import { isFile, projectDataDirectory, readDirectory } from './project.ts'
 import { launcherArgv, type ResolvedGodotRuntime } from './runtime.ts'
 
@@ -34,8 +34,10 @@ export interface ImportOptions {
   readonly projectDir: string
   /** Host process id for the runner's parent watch. */
   readonly hostPid: number
-  /** Deadline of the step. */
+  /** Deadline of the step, however much it prints. */
   readonly timeoutMs: number
+  /** Longest time in which the step may print nothing, such as the progress line of its next file, before it is stopped. */
+  readonly silenceMs: number
   /** Subprocess termination grace. */
   readonly graceMs: number
   /** Collected bytes kept per output stream. */
@@ -65,11 +67,11 @@ export function importArgv(runtime: ResolvedGodotRuntime, hostPid: number, proje
  * Describe an import step that did not end normally.
  * @param outcome - how the step ended.
  * @param timeoutMs - the step's deadline.
- * @returns `did not finish within <seconds>` or `ended abnormally (<exit>[: <crash summary>])`, or undefined for a step
- * that exited with code 0 before its deadline.
+ * @returns what {@link describeTimeout} says of a step that a time limit stopped, or `ended abnormally (<exit>[: <crash
+ * summary>])`, or undefined for a step that exited with code 0 within its limits.
  */
 export function importFailure(outcome: GodotCommandOutcome, timeoutMs: number): string | undefined {
-  if (outcome.timedOut) return `did not finish within ${formatSeconds(timeoutMs)}`
+  if (outcome.timedOut) return describeTimeout(outcome, timeoutMs)
   if (outcome.exit.exitCode === 0 && outcome.exit.signal === null) return undefined
   const crash = crashSummary(outcome.stderr) ?? crashSummary(outcome.stdout)
   return `ended abnormally (${describeExit(outcome.exit)}${crash === undefined ? '' : `: ${crash}`})`
@@ -275,8 +277,9 @@ export class ProjectImports {
   /**
    * Run Godot's headless import of a project; call it within {@link ProjectImports.exclusive}. A project whose
    * editor scan reaches a `.blend` file first gets Godot's Blender importer turned off, without which the headless
-   * import imports none of its files. A step that exits with code 0 before its deadline makes the project's import data
-   * current as of the step's start.
+   * import imports none of its files. A step that exits with code 0 within its limits makes the project's import data
+   * current as of the step's start; a step that was stopped keeps the files it imported, and the next one goes on with
+   * the others.
    * @param options - process parameters.
    * @returns how the step ended, with a note when it turned the Blender importer off; after cancellation the outcome
    *   describes the stopped process.

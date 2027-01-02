@@ -315,7 +315,7 @@ def create_human(spec, epic_cloud, unfinished):
         directory = content / folder[6:]
         draft = content / f"{source[6:]}.uasset"
         if directory.exists() or any(path.startswith(prefix) for path in dirty):
-            return {"ok": False, "reason": f"{folder} already exists. Choose a new name.", "fallback": False}
+            return {"ok": False, "reason": f"{folder} already exists. Choose a new name.", "fallback": False, "taken": folder}
         if not hasattr(unreal, "MetaHumanCharacterEditorSubsystem"):
             raise _Unavailable("MetaHuman Creator is unavailable in this Unreal session.")
         flags = unreal.SystemLibrary.get_command_line().lower().split()
@@ -368,7 +368,7 @@ def create_human(spec, epic_cloud, unfinished):
                 # The preparation can take minutes. What came into the folder meanwhile is not this call's to mark, except
                 # for the draft, which Unreal saves as it copies the preset in a project with source control.
                 if any(file.is_file() and file != draft for file in directory.rglob("*")):
-                    return {"ok": False, "reason": f"{folder} already exists. Choose a new name.", "fallback": False}
+                    return {"ok": False, "reason": f"{folder} already exists. Choose a new name.", "fallback": False, "taken": folder}
                 directory.mkdir(parents=True, exist_ok=True)
                 (directory / unfinished).touch()
                 building = True
