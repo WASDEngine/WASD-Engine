@@ -6,7 +6,8 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import * as AmbientCg from '../src/index.ts'
 import { callTool, compose, failure, text, type Composition } from './composition.ts'
 import { archiveBytes, pictureBytes, PREVIEW } from './fixtures.ts'
@@ -75,6 +76,8 @@ describe('ambientcg_search', () => {
   })
 
   it('lists the most popular assets without the kinds when ambientCG cannot list the categories, unless the call is cancelled', async () => {
+    const wait = vi.spyOn(nodeDownloadHost, 'wait').mockResolvedValue()
+    onTestFinished(() => { wait.mockRestore() })
     const current = await composed()
     current.fake.categoriesStatus = 503
     const browse = await callTool(current, 'ambientcg_search', {})
@@ -84,7 +87,7 @@ describe('ambientcg_search', () => {
     current.fake.categoriesStatus = 0
     const controller = new AbortController()
     const cancelled = callTool(current, 'ambientcg_search', { type: 'materials' }, current.agent, controller.signal)
-    await vi.waitFor(() => { expect(current.fake.requests.filter(request => request.url === '/api/v3/categories')).toHaveLength(2) }, { timeout: 10_000 })
+    await vi.waitFor(() => { expect(current.fake.requests.filter(request => request.url === '/api/v3/categories')).toHaveLength(3) }, { timeout: 10_000 })
     controller.abort()
     expect(failure(await cancelled)).toEqual({ name: 'AbortError', code: 'ABORTED' })
   })
@@ -216,6 +219,20 @@ describe('ambientcg_download', () => {
     expect(some).toMatchObject({ isError: false, value: { maps: ['Color'] } })
     expect(await files(join(current.work, 'wood'))).toEqual(['Wood099_1K-JPG_Color.jpg'])
     expect(text(some)).toMatch(/\nNot saved: The archive of Wood 099 has no "metalness" or "AO" map; it holds: Color, .+\.\n/u)
+  })
+
+  it('takes the id and the folder under other names that can mean only them, and says which arguments a call without an id holds', async () => {
+    const current = await composed()
+    const saved = await callTool(current, 'ambientcg_download', { asset_id: 'Wood099', folder: 'textures', maps: 'color' })
+    expect(saved).toMatchObject({ isError: false, value: { directory: join(current.work, 'textures') } })
+    expect(await files(join(current.work, 'textures'))).toHaveLength(1)
+    expect(await callTool(current, 'ambientcg_asset', { ids: ['Wood099'], preview: 'false' })).toMatchObject({ isError: false, value: { id: 'Wood099' } })
+    const without = await callTool(current, 'ambientcg_download', { material: 'Wood099', size: '2k' })
+    expect(text(without)).toContain('invalid arguments: missing required property "id". ambientcg_download has no argument material, size.')
+    expect(failure(without)).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+    expect(text(await callTool(current, 'ambientcg_download', {}))).toContain('missing required property "id". The call holds no arguments.')
+    // Two assets are two downloads, and one that holds neither choice nor order is no id.
+    expect(text(await callTool(current, 'ambientcg_download', { ids: ['Wood099', 'Bricks097'] }))).toContain('missing required property "id"')
   })
 
   it('refuses what the asset lacks before it downloads, and a download over the size limit', async () => {

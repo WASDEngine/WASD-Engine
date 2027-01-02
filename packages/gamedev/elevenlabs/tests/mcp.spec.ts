@@ -96,7 +96,7 @@ describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
     const without = await client.callTool({ name: 'elevenlabs_clone_voice', arguments: { name: 'Rhea', samples: [sample], consent: false } })
     expect(text(without)).toContain('Pass consent: true only after your user confirmed the consent statement; nothing was cloned.')
     const relative = await client.callTool({ name: 'elevenlabs_clone_voice', arguments: { name: 'Rhea', samples: ['recordings/rhea.wav'], consent: true } })
-    expect(text(relative)).toContain('samples must be absolute paths.')
+    expect(text(relative)).toBe('WASD Engine cannot tell which folder samples[0] starts from. Pass its absolute path.')
     expect(api.requests).toEqual([])
     const cloned = await client.callTool({ name: 'elevenlabs_clone_voice', arguments: { name: 'Rhea', samples: [sample], consent: true } })
     expect(cloned.isError).toBeFalsy()
@@ -172,15 +172,30 @@ describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
     expect(api.requests.map(({ body }) => [body.prompt, body.duration_seconds]).sort()).toEqual([['a', 1], ['b', undefined], ['boom', undefined]])
   }, TIMEOUT)
 
-  it('refuses a relative path, and every call while WASD Engine is signed out', async () => {
-    const { client, api, account } = await connected()
-    const relative = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { prompt: 'boom', path: 'boom.wav', duration_seconds: 1 } })
-    expect(relative.isError).toBe(true)
-    expect(text(relative)).toContain('path must be an absolute path.')
-    const folder = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { folder: 'sfx', items: [{ path: 'boom.wav', prompt: 'boom', duration_seconds: 1 }] } })
-    expect(text(folder)).toContain('folder must be an absolute path.')
-    const item = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { items: [{ path: '/tmp/a.wav', prompt: 'a', duration_seconds: 1 }, { path: 'boom.wav', prompt: 'boom', duration_seconds: 1 }] } })
-    expect(text(item)).toContain('items[1].path must be an absolute path, or pass folder.')
+  it('starts a relative path from the game project that holds the call\'s absolute ones', async () => {
+    const { client, work } = await connected()
+    const game = join(work, 'game')
+    await mkdir(game, { recursive: true })
+    await writeFile(join(game, 'project.godot'), '')
+    const items = [{ path: join(game, 'audio', 'a.wav'), prompt: 'a', duration_seconds: 1 }, { path: 'audio/b.wav', prompt: 'b', duration_seconds: 1 }]
+    const made = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { items } })
+    expect(made.isError, text(made)).toBeFalsy()
+    expect((await readFile(join(game, 'audio', 'b.wav'))).subarray(0, 4).toString()).toBe('RIFF')
+  }, TIMEOUT)
+
+  it('refuses a relative path that starts from no known folder, and every call while WASD Engine is signed out', async () => {
+    const { client, api, account, work } = await connected()
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      ['elevenlabs_sound_effect', { prompt: 'boom', path: 'boom.wav', duration_seconds: 1 }, 'path'],
+      ['elevenlabs_sound_effect', { folder: 'sfx', items: [{ path: 'boom.wav', prompt: 'boom', duration_seconds: 1 }] }, 'folder'],
+      ['elevenlabs_sound_effect', { items: [{ path: join(work, 'a.wav'), prompt: 'a' }, { path: 'boom.wav', prompt: 'boom' }] }, 'items[1].path'],
+      ['elevenlabs_music', { prompt: 'calm lofi', path: 'theme.mp3' }, 'path'],
+    ]
+    for (const [name, args, place] of cases) {
+      const refused = await client.callTool({ name, arguments: args })
+      expect(refused.isError).toBe(true)
+      expect(text(refused)).toBe(`WASD Engine cannot tell which folder ${place} starts from. Pass its absolute path.`)
+    }
     account.signedIn = false
     const signedOut = await client.callTool({ name: 'elevenlabs_voices', arguments: {} })
     expect(signedOut.isError).toBe(true)

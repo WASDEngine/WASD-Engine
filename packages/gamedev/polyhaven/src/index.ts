@@ -10,7 +10,7 @@
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { downloadFolders, sessionPreviews } from '@deepseek-ai/dsh-game-mcp/kit'
+import { downloadFolders, nodeDownloadHost, sessionPreviews } from '@deepseek-ai/dsh-game-mcp/kit'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-game-mcp'
@@ -69,6 +69,7 @@ export function apply(ctx: Context, config: Config): void {
     userAgent: config.userAgent,
     catalogMaxAgeMs: config.catalogMaxAgeMs,
     fetch: (input, init) => fetch(input, init),
+    wait: (milliseconds, signal) => nodeDownloadHost.wait(milliseconds, signal),
     now: () => Date.now(),
   })
   const folder = downloadFolders(ctx, POLYHAVEN_ERRORS)

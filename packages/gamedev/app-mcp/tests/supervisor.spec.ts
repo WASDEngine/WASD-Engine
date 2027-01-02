@@ -3,10 +3,12 @@
  * calls, budgets and the call deadline, restarts after a stop, the lost-state
  * report for every way a worker stops, also as it answers a call, the calls
  * that declare that they run after such a stop and those that fail, also when
- * queued behind the call that the stop failed, cancellation, and close.
+ * queued behind the call that the stop failed, the state that an earlier worker
+ * saved, cancellation, and close.
  */
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { JsonLineWorker, WorkerError } from '../src/json-line-worker.ts'
+import type { KeptState } from '../src/kept-state.ts'
 import { LostState, WorkerSupervisor, type WorkerSupervisorOptions } from '../src/supervisor.ts'
 import { workerError, workerSpec } from './harness.ts'
 
@@ -35,6 +37,12 @@ function supervise(mode = 'ready', options: WorkerSupervisorOptions = OPTIONS) {
   }, options)
   onTestFinished(() => supervisor.close())
   return { supervisor, workers }
+}
+
+/** A state that an earlier worker saved, with the calls that deleted it. */
+function keptState(load: KeptState['load']) {
+  const discard = vi.fn(async () => {})
+  return { kept: { stop: 'The Fake worker stopped to free memory', bytes: 1, load, discard } satisfies KeptState, discard }
 }
 
 describe('WorkerSupervisor', () => {
@@ -277,6 +285,85 @@ describe('WorkerSupervisor', () => {
     untold.supervisor.addLostState(new LostState('Another stop'))
     expect(await workerError(untold.supervisor.call('echo', {}))).toMatchObject({ code: 'WORKER_EXITED', message: `${earlier.stop}; ${DID_NOT_RUN}` })
     expect(await untold.supervisor.call('echo', { told: true })).toEqual({ told: true })
+  })
+
+  it('has its first worker load a kept state before the first call runs, whatever that call declares, and tells it once', async () => {
+    const order: string[] = []
+    const { kept, discard } = keptState(async (worker, signal) => {
+      order.push('load')
+      await worker.request('echo', {}, { timeoutMs: 5000, signal })
+      return 'The scene is open again.'
+    })
+    const { supervisor, workers } = supervise('ready', { ...OPTIONS, kept })
+    const notices: string[] = []
+    const onLostState = (notice: string): void => { notices.push(notice); order.push('notice') }
+    // Both calls work on the state, which is there, and only the first one is told.
+    const [first, second] = [supervisor.call('echo', { call: 1 }, { onLostState }), supervisor.call('echo', { call: 2 }, { onLostState })]
+    expect(await first).toEqual({ call: 1 })
+    expect(await second).toEqual({ call: 2 })
+    expect(order).toEqual(['load', 'notice'])
+    expect(notices).toEqual(['The Fake worker stopped to free memory. The scene is open again.'])
+    expect(workers).toHaveLength(1)
+    expect(discard).toHaveBeenCalledTimes(1)
+    expect(supervisor.takeKeptState()).toBeUndefined()
+  })
+
+  it('takes a kept state that its worker cannot load as lost by the stop, and starts another worker', async () => {
+    const reason = 'The Fake worker stopped to free memory, and the state that it saved first could not be loaded (ValueError: torn)'
+    const load = async (worker: JsonLineWorker, signal: AbortSignal): Promise<string> => {
+      await worker.request('fail', { message: 'torn' }, { timeoutMs: 5000, signal })
+      return 'never'
+    }
+    // A call that works on the state fails without running, and the next one runs.
+    const failed = keptState(load)
+    const one = supervise('ready', { ...OPTIONS, kept: failed.kept })
+    expect(await workerError(one.supervisor.call('echo', { skipped: true }))).toMatchObject({ code: 'WORKER_EXITED', message: `${reason}; ${DID_NOT_RUN}` })
+    expect(one.workers).toHaveLength(1)
+    await one.workers[0]!.exited
+    expect(await one.supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
+    expect(one.workers).toHaveLength(2)
+    expect(failed.discard).toHaveBeenCalledTimes(1)
+    // A call that needs none of it runs in the next worker and is told.
+    const ran = keptState(load)
+    const two = supervise('ready', { ...OPTIONS, kept: ran.kept })
+    const notices: string[] = []
+    expect(await two.supervisor.call('echo', { ran: true }, { afterLostState: 'run', onLostState: (notice) => { notices.push(notice) } })).toEqual({ ran: true })
+    expect(notices).toEqual([`${reason}; ${LOST}`])
+    expect(two.workers).toHaveLength(2)
+    expect(ran.discard).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a kept state to the next worker when its load is cancelled, and hands over one that no worker loaded', async () => {
+    const loading = Promise.withResolvers<undefined>()
+    let loads = 0
+    const { kept, discard } = keptState(async (worker, signal) => {
+      loads += 1
+      loading.resolve(undefined)
+      await worker.request('sleep', { ms: loads === 1 ? 60_000 : 0 }, { timeoutMs: 60_000, signal })
+      return 'The scene is open again.'
+    })
+    const { supervisor, workers } = supervise('ready', { ...OPTIONS, kept })
+    const controller = new AbortController()
+    const cancelled = supervisor.call('echo', {}, { signal: controller.signal })
+    await loading.promise
+    controller.abort(new Error('the user stopped it'))
+    await expect(cancelled).rejects.toThrow('the user stopped it')
+    await workers[0]!.exited
+    expect(discard).not.toHaveBeenCalled()
+    const notices: string[] = []
+    expect(await supervisor.call('echo', { later: true }, { onLostState: (notice) => { notices.push(notice) } })).toEqual({ later: true })
+    expect(notices).toEqual(['The Fake worker stopped to free memory. The scene is open again.'])
+
+    const unused = keptState(async () => 'never')
+    const idle = supervise('ready', { ...OPTIONS, kept: unused.kept })
+    expect(idle.supervisor.takeKeptState()).toBe(unused.kept)
+    expect(idle.supervisor.takeKeptState()).toBeUndefined()
+    // A stop that the caller asked for drops the state instead.
+    const dropped = keptState(async () => 'never')
+    const asked = supervise('ready', { ...OPTIONS, kept: dropped.kept })
+    expect(await asked.supervisor.stop()).toBe(false)
+    expect(dropped.discard).toHaveBeenCalledTimes(1)
+    expect(await asked.supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
   })
 
   it('leaves the worker alone when a queued call is cancelled', async () => {

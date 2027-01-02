@@ -43,6 +43,8 @@ export interface MultiplayerToolHost {
    * @returns how each instance ended.
    */
   runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport>
+  /** Time limit of one `wasd_multiplayer_test` call in milliseconds, with the import of the project that may come first. */
+  readonly testTimeoutMs: number
   /** Absolute folder of the WASD Multiplayer add-on this package ships. */
   readonly addonSource: string
   /**

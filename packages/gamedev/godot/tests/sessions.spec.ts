@@ -711,7 +711,7 @@ posix('followSession', () => {
     const stream = followSession(sources(sessions, 'replaced').value, controller.signal)[Symbol.asyncIterator]()
     await next(stream)
     // The stream is not read while the old run logs and the Session switches to a run that has no entries yet.
-    await first.evaluate('x', undefined, new AbortController().signal)
+    await first.evaluate('x', undefined, 5000, new AbortController().signal)
     const second = await sessions.replace(session, await launch({ game: { connect: 'never' } }))
     expect(await next(stream)).toMatchObject({ type: 'run', run: { runId: second.id } })
     const pending = stream.next()

@@ -22,7 +22,17 @@ import type { MusicRecords } from './music-record.ts'
 import { FINISH_MARGIN_MS, soundEffectDefinition } from './sound-effect.ts'
 import type { AudioSwitch } from './switches.ts'
 import type { ElevenLabsAudioFormat, ElevenLabsAudioKind, MusicResultMeta } from './types.ts'
-import { kilobytes, namedFileSize, replaceableFile, textBlocks, writeWhole, type SetLimiter } from '@deepseek-ai/dsh-game-mcp/kit'
+import {
+  kilobytes, namedFileSize, OUTPUT_PATH_NAMES, replaceableFile, takesOtherForms, textBlocks, writeWhole, type OtherNames, type SetLimiter,
+} from '@deepseek-ai/dsh-game-mcp/kit'
+
+/** What agents also call the arguments for speech. */
+export const SPEECH_NAMES: OtherNames = { text: ['line', 'prompt', 'input', 'script'], voice_id: ['voice'], path: OUTPUT_PATH_NAMES }
+
+/** What agents also call the arguments for music. */
+export const MUSIC_NAMES: OtherNames = {
+  prompt: ['description', 'text'], path: OUTPUT_PATH_NAMES, duration_seconds: ['duration', 'seconds', 'length_seconds', 'length'],
+}
 
 /** Longest text one `elevenlabs_speech` call speaks. */
 export const MAX_SPEECH_CHARACTERS = 5000
@@ -471,7 +481,7 @@ export function elevenLabsToolDefinitions(
         voices: found.voices.map(voice => ({ ...voice })),
       }
     },
-  })], ['voice', defineTool({
+  })], ['voice', takesOtherForms(defineTool({
     name: 'elevenlabs_speech',
     description: 'Speak text in an ElevenLabs voice with Eleven v4 Turbo and save it as an .mp3 or .wav file, for character dialogue, narration, and announcer lines. Find a voice_id with elevenlabs_voices, and make one file per line. Audio tags in square brackets direct the delivery, such as [whispers], [laughs], [shouting], or [sarcastic].',
     parameters: {
@@ -513,7 +523,7 @@ export function elevenLabsToolDefinitions(
       const { value } = await generateFile(host, making, 'speech', host.generationTimeoutMs, args.path, formatOf(args.path, ['mp3', 'wav']), args.replace === true, body, exec)
       return { ...value, voiceId, characters: text.length }
     },
-  })], ['soundEffects', soundEffectDefinition(host, surface, making)], ['music', defineTool({
+  }), SPEECH_NAMES)], ['soundEffects', soundEffectDefinition(host, surface, making)], ['music', takesOtherForms(defineTool({
     name: 'elevenlabs_music',
     description: `Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. For a song with vocals, say so and what it is about, or give the words to sing. ACE Music v1 Flash (credit: ${ACE_MUSIC_CREDIT}), Stable Audio 3 Medium, or ElevenLabs Music v2.5 composes the piece, and the result names which. Do not name artists or songs; describe the sound itself.`,
     parameters: {
@@ -547,7 +557,7 @@ export function elevenLabsToolDefinitions(
       savedMusic.delete(exec)
       return music === undefined || !result.isError ? undefined : [...result.content, ...textBlocks(renderMusic(music))]
     },
-  })], ['voice', defineTool({
+  }), MUSIC_NAMES)], ['voice', defineTool({
     name: 'elevenlabs_clone_voice',
     description: `Clone a voice from 1 to ${MAX_CLONE_SAMPLES} .wav or .mp3 recordings of one speaker, 10 seconds to 5 minutes in all and best 1 to 2 minutes of clear speech without music or noise, as a new voice that only this WASD Engine account can use. Clone only the user's own voice or a voice whose speaker gave the user express permission: ${surface.consentInstruction}. Needs a WASD Engine Pro or Max plan, which keeps up to 3 cloned voices. Pass the new voice_id to elevenlabs_speech.`,
     parameters: {

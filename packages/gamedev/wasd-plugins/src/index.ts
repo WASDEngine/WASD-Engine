@@ -66,6 +66,7 @@ import {
   MCP_SURFACE, MULTIPLAYER_MCP_INSTRUCTIONS, MULTIPLAYER_PROMPT, multiplayerMcpTools, multiplayerToolDefinitions, SESSION_PROJECT,
   type ApprovalAnswer, type MultiplayerSurface, type MultiplayerToolHost,
 } from './multiplayer-tools.ts'
+import { TEST_SECONDS } from './multiplayer-parts.ts'
 import { changeVisibility, LaunchPageChanges, readLaunchPage, type LaunchPageRequest } from './launch-page.ts'
 import { GameLibrary, LIBRARY_ACTIVITY } from './library.ts'
 import { startDetached, systemRunning, systemUnpack } from './library-process.ts'
@@ -629,6 +630,7 @@ export default class WasdPlugins extends TypertRemoteService {
         siteOrigin: () => this.siteOrigin(),
         fetch: (input, init) => fetch(input, init),
         runInstances: (request, signal) => scope.godot.runInstances(request, signal),
+        testTimeoutMs: scope.godot.limitAfterStart(TEST_SECONDS),
         addonSource: ADDON_SOURCE,
         exclusive: (projectDir, signal, change) => this.projects.run(projectDir, signal, change),
         nativeExtensions,

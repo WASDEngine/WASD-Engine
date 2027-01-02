@@ -18,7 +18,7 @@ const OPTIONS: BlenderServerOptions = {
   startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000, requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000,
   maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, memoryWaitMs: 0,
   memoryRecheckMs: 1000, workerIdleTimeoutMs: 600_000,
-  workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
+  workerReclaimIdleMs: 120_000, keptStateMaxBytes: 4 * 1024 ** 3, keptStateTimeoutMs: 60_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
   modelUploads: false,
 }

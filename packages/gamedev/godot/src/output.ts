@@ -104,20 +104,21 @@ export function lastEditorProgress(text: string): EditorProgress | undefined {
 }
 
 /**
- * Say where a headless Godot editor run, such as an import step or an export, stood when it reached its deadline: its
- * last progress line, and how long before the deadline it printed its last output.
+ * Say where a headless Godot editor run, such as an import step or an export, stood when it was stopped: its last
+ * progress line, and how long before its deadline it printed its last output.
  * @param stdout - the run's collected stdout, where Godot prints its progress.
- * @param silentMs - milliseconds before the deadline in which the run printed nothing.
+ * @param silentMs - milliseconds before the deadline in which the run printed nothing; absent for a run that was
+ *   stopped for its silence, which its failure names already.
  * @returns one sentence.
  */
-export function describeEditorStall(stdout: string, silentMs: number): string {
+export function describeEditorStall(stdout: string, silentMs?: number): string {
   const progress = lastEditorProgress(stdout)
   const where = progress === undefined
     ? 'Godot printed no progress, so it had not begun scanning the project\'s files'
     : progress.step === undefined
       ? `Godot's last progress line said ${progress.task} was done`
       : `Godot's last progress line was "${progress.task} | ${progress.step}"`
-  return `${where}, and it printed nothing in its last ${formatSeconds(silentMs)}.`
+  return silentMs === undefined ? `${where}.` : `${where}, and it printed nothing in its last ${formatSeconds(silentMs)}.`
 }
 
 /**

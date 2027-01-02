@@ -117,7 +117,7 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     expect(views.at(-1)?.prompt).toContain(': Godot to run, test, and play my game, Blender')
     expect(views.at(-1)?.prompt).toContain('Games you start with godot_run play inside the WASD Engine window, where I can watch and play them, '
       + 'so test them with godot_play')
-    const { engine } = godotMcpProvider({} as never, () => Promise.resolve({ kind: 'libgodot', state: 'ready' }), '4.8')
+    const { engine } = godotMcpProvider({ startLimitMs: 0 } as never, () => Promise.resolve({ kind: 'libgodot', state: 'ready' }), '4.8')
     const created = text(await client.callTool({ name: 'create_game_project', arguments: { name: 'Frogs', location: dir.root } }))
     expect(created).toContain(` Make the game in this folder, and ${String(engine?.newProject)} Where a game tool takes project, `)
     expect(created.endsWith(` ${String(engine?.modelHint)}`)).toBe(true)
@@ -130,7 +130,7 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     // An add-on that is installed before writes a project.godot of its own, which the agent then has to edit, and the
     // Compatibility renderer of the Web builds can draw whole views black past its default of 32 omni and 32 spot lights in a
     // frame.
-    expect(godotMcpProvider({} as never, () => Promise.resolve({ kind: 'libgodot', state: 'ready' }), release).engine).toEqual({
+    expect(godotMcpProvider({ startLimitMs: 0 } as never, () => Promise.resolve({ kind: 'libgodot', state: 'ready' }), release).engine).toEqual({
       setup: 'write project.godot, install the add-ons that fit (game_addons action search)',
       newProject: `write its project.godot before you install add-ons into it: ${features}`
         + 'renderer/rendering_method="forward_plus" for desktop 3D ("gl_compatibility" for a Web-first game) '
@@ -299,7 +299,7 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     expect(text(named)).toContain('The game is running: Fake game')
     const unnamed = await client.callTool({ name: 'godot_run', arguments: {} })
     expect(unnamed.isError, text(unnamed)).toBeFalsy()
-    const refused = await client.callTool({ name: 'godot_run', arguments: { model: 5 } })
+    const refused = await client.callTool({ name: 'godot_run', arguments: { model: ['Claude Opus 5.6', 'Codex'] } })
     expect(refused.isError).toBe(true)
     expect(text(refused)).toBe('model must be a string.')
     // The run itself receives the project and no model; a call that was refused before it ran reports none.
@@ -363,7 +363,7 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     expect(missing.isError).toBe(true)
     expect(text(missing)).toBe('Pass project: the absolute path of the folder that holds project.godot.')
     expect(text(await client.callTool({ name: 'godot_check', arguments: { project: 'game' } }))).toBe('project must be an absolute path, got "game".')
-    expect(text(await client.callTool({ name: 'godot_logs', arguments: { project: 42 } }))).toBe('project must be a string.')
+    expect(text(await client.callTool({ name: 'godot_logs', arguments: { project: { path: '/game' } } }))).toBe('project must be a string.')
     for (const network of ['\\\\host\\share\\game', '//host/share/game']) {
       const refused = await client.callTool({ name: 'godot_check', arguments: { project: network } })
       expect(refused.isError).toBe(true)

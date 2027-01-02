@@ -2,8 +2,8 @@
  * The server's tools: `search_game_tools`, `call_game_tool`, and `create_game_project`, then every provider's tools in
  * provider order. The catalog lists them as MCP tools, searches the providers' tools and returns a provider's guide,
  * writes the server instructions, which are an overview without the guides, and runs one call of a provider's tool: it
- * prepares the call through the tool's provider, runs the tool's harness definition with an execution of its own, and
- * turns the value, or the failure, into an MCP result.
+ * puts the arguments in the form of the tool's schema, prepares the call through the tool's provider, runs the tool's
+ * harness definition with an execution of its own, and turns the value, or the failure, into an MCP result.
  * @module @deepseek-ai/dsh-game-mcp/src/catalog
  */
 import { randomUUID } from 'node:crypto'
@@ -14,6 +14,7 @@ import type { ContentBlock, TextBlock, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { asDeclared } from './given-arguments.ts'
 import type {
   GameMcpCall, GameMcpConfirmation, GameMcpContent, GameMcpEngine, GameMcpPreparedCall, GameMcpProvider, GameMcpProviderStatus,
   GameMcpTool, GameMcpToolOwner, GameMcpToolResult, JsonObject,
@@ -476,9 +477,10 @@ export class GameToolCatalog {
 
   private async execute(entry: CatalogTool, args: JsonObject, call: GameMcpCall): Promise<Execution> {
     const { tool } = entry
+    const given = asDeclared(args, schemaOf(tool), tool.otherNames)
     let prepared: GameMcpPreparedCall
     try {
-      prepared = tool.prepare === undefined ? { args } : await tool.prepare(args, call)
+      prepared = tool.prepare === undefined ? { args: given } : await tool.prepare(given, call)
     } catch (error) {
       return { result: failureResult(error), ...codeOf(error), errorMessage: failureText(error) }
     }

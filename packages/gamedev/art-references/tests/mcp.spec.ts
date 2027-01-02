@@ -121,6 +121,15 @@ describe('the reference tools over WASD Engine\'s MCP server', () => {
     expect((await readdir(join(project, 'references', 'knight'))).sort()).toEqual(['01-pixel-knight-pack.png', '02-sword-slash.frames.png', '02-sword-slash.gif', 'SOURCES.md'])
   }, TIMEOUT)
 
+  it('names a save\'s files by their absolute paths also for arguments under other names', async () => {
+    const { client, work } = await connected()
+    const project = join(work, 'game')
+    await mkdir(project)
+    const saved = await client.callTool({ name: 'reference_save', arguments: { project, topic: 'knight', url: 'https://itch.example/cover.png' } })
+    expect(saved.isError).toBeFalsy()
+    expect(text(saved)).toContain(`Saved 1 reference for knight in ${join(await realpath(project), 'references', 'knight')}, with their sources in `)
+  }, TIMEOUT)
+
   it('tells a connected agent that web search is not set up when the app has no search provider', async () => {
     const current = await connected()
     current.unregisterSearch()

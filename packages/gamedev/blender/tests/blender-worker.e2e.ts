@@ -14,13 +14,15 @@ import { zstdDecompressSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { JsonLineWorker, WorkerError, WorkerPool, materializePayload, nodeMachine, shippedRuntimeRoot } from '@deepseek-ai/dsh-app-mcp'
-import type { AppWorkerScope, JsonLineWorkerSpec } from '@deepseek-ai/dsh-app-mcp'
+import type { AppWorkerScope, JsonLineWorkerSpec, JsonObject } from '@deepseek-ai/dsh-app-mcp'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
   BlenderWorkers, MODEL_LIBRARY_VARIABLE, childEnvironment, findBlender, findPackagedBpy, findUv, nodeBlenderSetupHost, resolveWorkerLaunch,
+  tempEnvironment,
 } from '../src/environment.ts'
 import type { ScriptLaunch } from '../src/environment.ts'
 import { Config } from '../src/index.ts'
+import { SCENE_KEEPING } from '../src/kept-scene.ts'
 import { ModelHandOvers } from '../src/model-uploads.ts'
 import { SourceCopies, materializeModelLibrary } from '../src/models.ts'
 import { BlenderScripts } from '../src/scripts.ts'
@@ -49,7 +51,7 @@ const OPTIONS: Omit<BlenderServerOptions, 'dataRoot'> = {
   startupTimeoutMs: 120_000, firstStartupTimeoutMs: 180_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 300_000, graceMs: 3000,
   maxLogBytes: 64 * 1024, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, memoryWaitMs: 0,
   memoryRecheckMs: 1000, workerIdleTimeoutMs: 600_000,
-  workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
+  workerReclaimIdleMs: 120_000, keptStateMaxBytes: 4 * 1024 ** 3, keptStateTimeoutMs: 60_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 120_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
   modelUploads: false,
 }
@@ -296,6 +298,8 @@ function suite(name: string, { argv, serverWiring, leadsGroup, backend, runtime 
 
         await expect(call('execute_python', { code: 'print("made")\nresult = {"location": bpy.data.objects["Cube"].location, "cube": bpy.data.objects["Cube"]}' }))
           .resolves.toMatchObject({ result: { location: [0, 0, 0], cube: { type: 'Object', name: 'Cube' } }, output: 'made\n' })
+        await expect(python('result = list(Matrix.Scale(2, 3) @ Vector((1, 2, 3))) + [Color((0, 0, 1)).b, Euler().order, Quaternion().w]')).resolves
+          .toEqual([2, 4, 6, 1, 'XYZ', 1])
         await expect(call('execute_python', { code: 'def fail():\n    raise RuntimeError("boom")\nfail()' }))
           .resolves.toMatchObject({ error: { type: 'RuntimeError', message: 'boom', traceback: expect.stringContaining('line 2, in fail') as string } })
 
@@ -997,8 +1001,9 @@ del compare_sheet
     }, 240_000)
 
     /** A worker for one test, with request helpers; the caller closes it. */
-    const open = async () => {
-      const worker = await JsonLineWorker.start(await spec())
+    const open = async (environment: NodeJS.ProcessEnv = {}) => {
+      const own = await spec()
+      const worker = await JsonLineWorker.start({ ...own, env: { ...own.env, ...environment } })
       const call = async (method: string, params: { [key: string]: JsonValue } = {}): Promise<JsonValue> =>
         await worker.request(method, params, { timeoutMs: 120_000 })
       const python = async (code: string): Promise<JsonValue> => PythonReply.parse(await call('execute_python', { code })).result
@@ -1048,6 +1053,212 @@ del compare_sheet
           message: 'ValueError: undo: no earlier checkpoint is kept; the scene is at checkpoint 2, the oldest one left, because Blender keeps only its 32 most recent undo steps',
         })
         expect(await dirty()).toBe(true)
+      } finally {
+        await worker.close(3000)
+      }
+    }, 240_000)
+
+    it('has a Session\'s next worker open the scene of one that stopped without calls as it was, and says so once', async () => {
+      const workerSpec = await spec()
+      const workers: JsonLineWorker[] = []
+      const pool = new WorkerPool({
+        app: 'Blender', root: join(dataRoot, 'keeping'), takeNotes: () => [], maxWorkers: 1,
+        start: async (signal) => {
+          const worker = await JsonLineWorker.start(workerSpec, signal)
+          workers.push(worker)
+          return worker
+        },
+        minAvailableMemoryBytes: 0, memoryWaitMs: 0, memoryRecheckMs: 1000, idleTimeoutMs: 1000, reclaimIdleMs: 1000,
+        requestTimeoutMs: 120_000, maxTimeoutMs: 120_000, closeGraceMs: 3000,
+        keepState: { keeping: SCENE_KEEPING, timeoutMs: 60_000, maxBytes: 1024 ** 3 },
+      })
+      const notices: string[] = []
+      const call = async (method: string, params: { [key: string]: JsonValue } = {}): Promise<JsonValue> =>
+        await pool.call(SESSION, method, params, { onLostState: (notice) => { notices.push(notice) } })
+      const python = async (code: string): Promise<JsonValue> => {
+        const reply = await call('execute_python', { code })
+        const { success, data } = PythonReply.safeParse(reply)
+        if (!success) throw new Error(JSON.stringify(reply))
+        return data.result
+      }
+      const stopped = async (): Promise<void> => { await workers.at(-1)!.exited }
+      const stop = 'The Blender worker of this conversation stopped after 1 second without calls. Its scene was saved first and is open again'
+      try {
+        // A scene that was never touched is no loss, so nothing is kept of it and nothing said.
+        await call('scene_info')
+        await stopped()
+        await expect(call('scene_info')).resolves.toMatchObject({ file: null, dirty: false, object_count: 3 })
+        expect(notices).toEqual([])
+
+        // A scene that was never saved, with a painted image, data that nothing uses, and an add-on enabled by code.
+        const report = `
+import addon_utils
+painted = bpy.data.images['Painted']
+result = {
+    'file': bpy.data.filepath, 'objects': sorted(o.name for o in bpy.data.objects), 'active': bpy.context.view_layer.objects.active.name,
+    'frame': bpy.context.scene.frame_current, 'scenes': sorted((s.name, s.use_fake_user) for s in bpy.data.scenes),
+    'material': [(m.name, m.users, m.use_fake_user) for m in bpy.data.materials if m.name == 'Unused'],
+    'painted': [painted.users, painted.use_fake_user, [round(v, 2) for v in painted.pixels[:4]]],
+    'addon': addon_utils.check('node_wrangler')[1],
+}`
+        const made = await python(`
+import addon_utils
+addon_utils.enable('node_wrangler', default_set=True)
+bpy.ops.mesh.primitive_cone_add(location=(4, 0, 0))
+bpy.context.object.name = 'Tower'
+bpy.data.materials.new('Unused')
+bpy.data.images.new('Painted', 2, 2).pixels = [1.0, 0.0, 0.5, 1.0] * 4
+bpy.data.scenes.new('Two')
+bpy.context.scene.frame_set(12)
+height = 3
+${report}`)
+        expect(made).toMatchObject({
+          file: '', objects: ['Camera', 'Cube', 'Light', 'Tower'], active: 'Tower', frame: 12, material: [['Unused', 0, false]], addon: true,
+        })
+        await stopped()
+        await expect(python(report)).resolves.toEqual(made)
+        expect(notices.splice(0)).toEqual([
+          `${stop}; its checkpoints are gone. The names that execute_python had defined are gone: addon_utils, height, painted.`,
+        ])
+        await expect(call('scene_info')).resolves.toMatchObject({ file: null, dirty: true })
+        expect(notices).toEqual([])
+
+        // A scene of a file, with changes that the file does not have and what it links relative to it.
+        const folder = join(dataRoot, 'kept scènes')
+        const blend = join(folder, 'tower.blend')
+        await call('save_blend', { path: blend })
+        const linked = `
+colors = bpy.data.images['colors.png']
+result = {
+    'file': bpy.data.filepath, 'tower': list(bpy.data.objects['Tower'].location), 'image': colors.filepath, 'size': list(colors.size),
+    'libraries': [library.filepath for library in bpy.data.libraries], 'linked': [m.name for m in bpy.data.meshes if m.library],
+}`
+        const changed = await python(`
+shared = bpy.data.meshes.new('Shared')
+bpy.data.libraries.write(${JSON.stringify(join(folder, 'shared.blend'))}, {shared})
+bpy.data.meshes.remove(shared)
+with bpy.data.libraries.load('//shared.blend', link=True, relative=True) as (source, target):
+    target.meshes = ['Shared']
+bpy.context.scene.collection.objects.link(bpy.data.objects.new('FromLibrary', target.meshes[0]))
+picture = bpy.data.images.new('colors', 4, 2)
+picture.filepath_raw = ${JSON.stringify(join(folder, 'colors.png'))}
+picture.file_format = 'PNG'
+picture.save()
+bpy.data.images.remove(picture)
+bpy.data.images.load('//colors.png').use_fake_user = True
+bpy.data.objects['Tower'].location = (1, 2, 3)
+${linked}`)
+        expect(changed).toEqual({
+          file: blend, tower: [1, 2, 3], image: '//colors.png', size: [4, 2], libraries: ['//shared.blend'], linked: ['Shared'],
+        })
+        await stopped()
+        await expect(python(linked)).resolves.toEqual(changed)
+        expect(notices.splice(0)).toEqual([
+          `${stop} as ${blend}, with the changes that it does not have yet; its checkpoints are gone. The names that `
+          + 'execute_python had defined are gone: addon_utils, colors, painted, picture, shared, source, target.',
+        ])
+        await expect(call('scene_info')).resolves.toMatchObject({ file: blend, dirty: true })
+        await expect(call('checkpoint')).resolves.toEqual({ checkpoint: 1 })
+        await python('bpy.data.objects["Tower"].location = (9, 9, 9)')
+        await expect(call('undo')).resolves.toEqual({ checkpoint: 1 })
+        await expect(call('save_blend')).resolves.toMatchObject({ path: blend })
+        await call('new_scene', { empty: true })
+        await call('open_blend', { path: blend })
+        await expect(python(linked)).resolves.toEqual(changed)
+        await stopped()
+        await expect(call('scene_info')).resolves.toMatchObject({ file: blend, dirty: true })
+      } finally {
+        await pool.close()
+      }
+    }, 240_000)
+
+    it('keeps a scene whose file changes, with the pictures of its worker and the model that it was building', async () => {
+      const folder = join(dataRoot, 'kept twice')
+      const blend = join(folder, 'crate.blend')
+      const shared = { shared: false }
+      /** Work with a worker whose temporary folder goes with it, then keep its scene. */
+      const turn = async (name: string, work: (opened: Awaited<ReturnType<typeof open>>) => Promise<void>): Promise<JsonObject> => {
+        const [temporary, kept] = [join(folder, name), join(folder, `${name} kept`)]
+        await Promise.all([mkdir(temporary, { recursive: true }), mkdir(kept, { recursive: true })])
+        const opened = await open({ ...tempEnvironment(temporary), [MODEL_LIBRARY_VARIABLE]: join(WORKER, '..') })
+        try {
+          await work(opened)
+          const saved = await SCENE_KEEPING.save(async (method, params) => await opened.call(method, params), kept)
+          return saved!.state
+        } finally {
+          await opened.worker.close(3000)
+          await rm(temporary, { recursive: true, force: true })
+        }
+      }
+      const report = `
+from wasd_model import common
+pictures = {i.name: [round(v, 2) for v in i.pixels[:4]] for i in bpy.data.images if i.name in ('passing.png', 'gone.png')}
+tints = [[sorted(t['shapes']), [round(c, 2) for c in t['color']], t['where'], t['amount'], len(t['matrix'])] for t in common.TINTS]
+result = [pictures, common.OPT['density'], common.OPT['tile'], dict(common.STATE), common.SHAPE_NAMES, common.NOTES, tints]`
+      const first = await turn('first', async ({ call, python }) => {
+        await call('new_scene', { empty: true })
+        await python(`
+import os, tempfile
+from wasd_model import *
+for folder, name in ((tempfile.gettempdir(), 'passing'), (${JSON.stringify(folder)}, 'gone')):
+    drawn = bpy.data.images.new(name, 2, 2)
+    drawn.pixels = [0.0, 1.0, 0.0, 1.0] * 4
+    drawn.filepath_raw = os.path.join(folder, name + '.png')
+    drawn.file_format = 'PNG'
+    drawn.save()
+    bpy.data.images.remove(drawn)
+    image = bpy.data.images.load(os.path.join(folder, name + '.png'))
+    image.use_fake_user = True
+    assert image.pixels[1] == 1
+os.remove(os.path.join(${JSON.stringify(folder)}, 'gone.png'))
+options(density=256, tile=(4, 0), max_atlas=4096)
+crate = box('Crate', (1, 1, 1))
+tint(crate, '#ff0000', 'occluded', 0.5)
+tint(crate, '#00ff00', lambda points: points[:, 2])
+tint(crate, '#0000ff')`)
+        await call('save_blend', { path: blend })
+        // A copy is no save of the scene's own file.
+        await python(`bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(join(folder, 'copy.blend'))}, copy=True)`)
+      })
+      await writeFile(blend, 'another program saved this file')
+      const shown = [
+        { 'gone.png': [0, 1, 0, 1], 'passing.png': [0, 1, 0, 1] }, 256, [4, 0], { shape: 1, order: 1 }, { 1: 'Crate' },
+        { max_atlas: 'options: max_atlas is one of 256, 512, 1024, 2048: took 2048 for 4096.' },
+        [[[1], [1, 0, 0], 'occluded', 0.5, 4], [[1], [0, 0, 1], null, 1, 4]],
+      ]
+      const second = await turn('second', async ({ call, python }) => {
+        const told = await SCENE_KEEPING.load(async (method, params) => await call(method, params), first, shared)
+        expect(told).toContain(`as ${blend}, with the changes that it does not have yet; its checkpoints are gone. That file has changed since, and this is `)
+        expect(told).toContain(' Tints of the model whose where is a function are gone as well (1): call tint again for them.')
+        await expect(call('undo')).rejects.toMatchObject({ message: expect.stringContaining('no earlier checkpoint is kept') as string })
+        await expect(python(report)).resolves.toEqual(shown)
+        await expect(python('from wasd_model import *\nresult = int(common.read_face_ints(box("Lid", (1, 1, 0.1)).data, common.SHAPE)[0])')).resolves.toBe(2)
+      })
+      await rm(blend)
+      const third = await turn('third', async ({ call, python }) => {
+        // The file had changed before the scene that the second worker reopened and kept.
+        const told = await SCENE_KEEPING.load(async (method, params) => await call(method, params), second, shared)
+        expect(told).toContain('; its checkpoints are gone. That file is gone; save_blend writes it again.')
+        expect(told).not.toContain('Tints')
+        await expect(python('result = sorted(o.name for o in bpy.data.objects)')).resolves.toEqual(['Crate', 'Lid'])
+        await call('save_blend')
+      })
+      await turn('fourth', async ({ call }) => {
+        await expect(SCENE_KEEPING.load(async (method, params) => await call(method, params), third, shared))
+          .resolves.toBe(`Its scene was saved first and is open again as ${blend}; its checkpoints are gone.`)
+      })
+    }, 240_000)
+
+    it('refuses a kept scene that Blender cannot open', async () => {
+      const { worker, call } = await open()
+      try {
+        const broken = join(dataRoot, 'broken-scene.blend')
+        await writeFile(broken, 'not a blend file\n')
+        for (const file of [null, join(dataRoot, 'scene.blend')]) {
+          await expect(call('reopen_scene', {
+            path: broken, file, file_state: null, unsaved: true, objects: 1, unused: {}, model: null, addons: [], modules: [],
+          })).rejects.toMatchObject({ code: 'WORKER_REMOTE', remoteType: 'RuntimeError' })
+        }
       } finally {
         await worker.close(3000)
       }

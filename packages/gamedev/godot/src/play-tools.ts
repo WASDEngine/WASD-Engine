@@ -14,9 +14,9 @@ import {
   captureScreenshot, captureUnseen, checkSaveArgs, holdSaveFile, savingTo, SCREENSHOT_WIDTH, screenshotAfter,
 } from './screenshot-capture.ts'
 import {
-  BOOLEAN, boundedInteger, DIGEST_SCHEMA, ENDED_SCHEMA, EVENT_SCHEMA, gameEnd, IMAGE_LEFT_OUT, IMAGE_OBJECT, imageFileProperties, INTEGER,
-  invoke, NUMBER, PRINTED_SCHEMA, REGION_MIN_WIDTH, SCREENSHOT_PROPERTIES, SCREENSHOT_SCHEMA, SHEET_LEFT_OUT, STRING,
-  VIEW_SIZE, windowEvents, windowRegion,
+  BOOLEAN, boundedInteger, clamp, DIGEST_SCHEMA, ENDED_SCHEMA, EVENT_SCHEMA, gameEnd, IMAGE_LEFT_OUT, IMAGE_OBJECT, imageFileProperties,
+  INTEGER, invoke, limitAfterStart, NUMBER, PRINTED_SCHEMA, REGION_MIN_WIDTH, SCREENSHOT_PROPERTIES, SCREENSHOT_SCHEMA, SHEET_LEFT_OUT,
+  STRING, VIEW_SIZE, windowEvents, windowRegion,
 } from './tool-parts.ts'
 import {
   clip, describeCodeError, describeEnd, describeInput, describeOutcome, describeScreenshot, describeStep, formatDigest, formatLastPrinted,
@@ -443,9 +443,9 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
           return [...textResult(lines.join('\n'), formatDigest(value)), ...value.sheet === undefined ? [] : imageBlocks(value.sheet)]
         },
       },
-      timeoutMs: (MAX_VIDEO_SECONDS * 3 + 120) * 1000,
+      timeoutMs: limitAfterStart(host, MAX_VIDEO_SECONDS * 3 + 120),
       async execute(args, exec) {
-        if (!(args.seconds >= 0.5 && args.seconds <= MAX_VIDEO_SECONDS)) throw argumentError(`seconds must be from 0.5 to ${MAX_VIDEO_SECONDS}.`)
+        const seconds = clamp(args.seconds, 0.5, MAX_VIDEO_SECONDS)
         const maxWidth = boundedInteger(args.max_width, 'max_width', 1920, 64, 3840)
         const sheetFrames = boundedInteger(args.sheet_frames, 'sheet_frames', 12, 0, 24)
         if (args.fps !== undefined) boundedInteger(args.fps, 'fps', 30, 1, 60)
@@ -463,7 +463,7 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
           const fixed = fixedFps(run.view().launch.engineArgs ?? [])
           const fps = args.fps ?? (fixed === undefined ? 30 : fixed / Math.ceil(fixed / 60))
           const video = await host.record(agent, run, {
-            seconds: args.seconds,
+            seconds,
             fps,
             maxWidth,
             sheetFrames: pictures === undefined ? 0 : sheetFrames,

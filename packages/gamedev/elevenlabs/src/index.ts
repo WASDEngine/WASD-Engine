@@ -25,6 +25,7 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { AudioApi, waitingFetch } from './api.ts'
 import { consentPrompt } from './consent.ts'
+import { argumentError } from './errors.ts'
 import { elevenLabsMcpProvider } from './mcp.ts'
 import { MusicRecords } from './music-record.ts'
 import { FINISH_MARGIN_MS } from './sound-effect.ts'
@@ -183,7 +184,7 @@ export function apply(ctx: Context, config: Config): void {
     busyRetries: config.busyRetries,
     busyWaitMs: config.busyWaitMs,
     defaultLoudness: config.defaultLoudness,
-    file: sessionFiles(ctx),
+    file: sessionFiles(ctx, argumentError),
     music: new MusicRecords((error) => {
       ctx.logger.warn(`elevenlabs: could not update a project's music record: ${error instanceof Error ? error.message : String(error)}`)
     }),

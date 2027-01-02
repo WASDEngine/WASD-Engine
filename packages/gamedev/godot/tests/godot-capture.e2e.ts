@@ -40,17 +40,19 @@ const runner = runtimeDir === undefined ? undefined : join(runtimeDir, process.p
 
 /**
  * A 640x360 window over a lit 3D scene: a red box (Hero) with a one-bone skeleton whose Head bone sits at y 1.6, a blue
- * box beside it, and the GameState autoload. prop.tscn holds a sphere whose script makes it green in `_ready`, and an
+ * box beside it, and the GameState autoload, in a project that counts a declaration without a type as an error, which
+ * evaluated code may have all the same. prop.tscn holds a sphere whose script makes it green in `_ready`, and an
  * animation that lifts it from y 0 to y 1 over one second.
  */
 const PROJECT = {
   'project.godot': [
     'config_version=5', '', '[application]', '', 'config/name="CaptureTest"', 'run/main_scene="res://main.tscn"', 'config/features=PackedStringArray("4.8")', '',
     '[autoload]', '', 'GameState="*res://game_state.gd"', '',
+    '[debug]', '', 'gdscript/warnings/untyped_declaration=2', '',
     '[display]', '', 'window/size/viewport_width=640', 'window/size/viewport_height=360', '',
   ].join('\n'),
   'game_state.gd': 'extends Node\nvar score := 42\n',
-  'prop.gd': 'extends Node3D\nfunc _ready():\n\tvar material := StandardMaterial3D.new()\n\tmaterial.albedo_color = Color(0, 1, 0)\n\t$Mesh.material_override = material\n',
+  'prop.gd': 'extends Node3D\nfunc _ready() -> void:\n\tvar material := StandardMaterial3D.new()\n\tmaterial.albedo_color = Color(0, 1, 0)\n\t$Mesh.material_override = material\n',
   'prop.tscn': [
     '[gd_scene format=3]', '', '[ext_resource type="Script" path="res://prop.gd" id="1"]', '',
     '[sub_resource type="SphereMesh" id="sphere"]', '',
@@ -198,7 +200,107 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     expect(failing.isError).toBe(true)
     expect(text(failing)).toMatch(/^Error: the code stopped at an error:\nline 2: .*explode/u)
     const waiting = await callTool(c, 'godot_eval', { code: 'await get_tree().create_timer(30.0).timeout\nreturn 1', timeout_seconds: 1 })
-    expect(text(waiting)).toContain('the code did not finish within its time limit')
+    expect(text(waiting)).toContain('the code did not finish within its time limit; it keeps running in the game')
+  }, 240_000)
+
+  it('runs code with functions of its own, and names the lines of the code in their errors', async () => {
+    const value = async (code: string): Promise<string> => answer(await callTool(c, 'godot_eval', { code }))
+    // The functions stand before and after the statements that call them, await, and take defaults, constants, and more.
+    expect(await value([
+      'const STEP := 2',
+      'enum Side {',
+      '\tLEFT,',
+      '\tRIGHT,',
+      '}',
+      'func grown(',
+      '\tamount, by = STEP',
+      '):',
+      '\treturn amount + by',
+      '',
+      '# The hero moves.',
+      'await settle()',
+      'var hero = scene.get_node("Hero")',
+      'return [grown(1), grown(1, 5), Side.RIGHT, hero.name, Pair.new().sum()]',
+      'func settle() -> void:',
+      '\tawait get_tree().process_frame',
+      'class Pair:',
+      '\tvar left = 3',
+      '\tfunc sum(): return left + 4',
+    ].join('\n'))).toBe('Array: [3,6,1,"Hero",7]')
+    // A variable that a function uses is the one that the statements set, with its type, and another one stays their own.
+    expect(await value([
+      'var results := []',
+      'var total: int = 1',
+      'var name = "mine"',
+      'var options = {',
+      '    "twice": true,',
+      '}',
+      'func check(label, passed):',
+      '    results.append([label, passed])',
+      '    total += 2 if options["twice"] else 1',
+      '    scene.get_node("Hero")',
+      'check("first", 1 < 2)',
+      'check("""a',
+      'func b""", false)',
+      'return [results, total, name]',
+    ].join('\n'))).toBe('Array: [[["first",true],["a\\nfunc b",false]],5,"mine"]')
+    const broken = await callTool(c, 'godot_eval', { code: 'var a = 1\nfunc twice(x):\n\treturn x *\n\nreturn twice(a)' })
+    expect(text(broken)).toMatch(/^Error: the code does not compile:\nline 3: Parse Error: Expected expression after "\*" operator\./u)
+    const failing = await callTool(c, 'godot_eval', { code: 'func explode(target):\n\ttarget.explode()\n\nvar missing = null\nexplode(missing)' })
+    expect(text(failing)).toMatch(/^Error: the code stopped at an error:\nline 2: .*explode/u)
+    const idle = await callTool(c, 'godot_eval', { code: 'func run():\n\treturn 1\n' })
+    expect(text(idle)).toMatch(/^Error: the code does not compile:\nIt only declares functions: add a line that calls one\.$/u)
+    expect(await value('func run():\n\treturn 1\nreturn run()')).toBe('int: 1')
+  }, 240_000)
+
+  it('evaluates any GDScript as an expression, in which names without a base are those of the node', async () => {
+    const value = async (expression: string, node?: string): Promise<string> => answer(await callTool(c, 'godot_eval', { expression, ...node === undefined ? {} : { node } }))
+    const hero = '/root/Main/Hero'
+    // An Expression ignores the condition and the type test, and refuses constants, classes, lambdas, and assignments.
+    expect(await value('0 if GameState.score == 0 else 2')).toBe('int: 2')
+    expect(await value('scene.get_node("Hero") is Node3D')).toBe('bool: true')
+    expect(await value('"Hero" not in scene')).toBe('bool: true')
+    expect(await value('Vector3.UP')).toBe('Vector3: "Vector3(0, 1, 0)"')
+    expect(await value('KEY_W')).toBe('int: 87')
+    expect(await value('Node.PROCESS_MODE_ALWAYS')).toBe('int: 3')
+    expect(await value('load("res://main.tscn").resource_path')).toBe('String: "res://main.tscn"')
+    // Names without a base are the node's, or the current scene's, and not those of the code that evaluates them.
+    expect(await value('name', hero)).toBe('StringName: "Hero"')
+    expect(await value('[name, get_path() if visible else ^"", self.name].map(func(name): return str(name)) + [name]', hero))
+      .toBe('Array: ["Hero","/root/Main/Hero","Hero","Hero"]')
+    expect(await value('[[1, 2].reduce(func(name, other = [0]): return name + other, 3), str(name)]', hero)).toBe('Array: [6,"Hero"]')
+    expect(await value('get_children().filter(func(child): return child is Camera3D).size()')).toBe('int: 1')
+    expect(await value('$Hero.position.x if has_node("Hero") else 0')).toBe('float: -1')
+    expect(await value('[12 %get_child_count(), "%s %%name" %name, "self"] if visible else null')).toBe('Array: [2,"Main %name","self"]')
+    // A parameter named as the harness's own variables are hides none of them.
+    expect(await value('get_children().filter(func(node): return node != self and node.name != name).size()')).toBe('int: 5')
+    expect(await value('get_children().filter(func(child):\n\tif child is Camera3D:\n\t\treturn true\n\treturn child.name == "Sun"\n).size()')).toBe('int: 2')
+    // Statements run as code does.
+    expect(await value('rotation.y = PI', hero)).toBe('Nil: null')
+    expect(await value('var turned = rotation.y\nrotation.y = 0.0\nreturn is_equal_approx(turned, PI)', hero)).toBe('bool: true')
+    // A line that starts with a unique name goes on from no value before it, unlike a `%` in brackets.
+    expect(await value('$Sun.unique_name_in_owner = true\n%Sun.visible = false\nreturn [$Sun.visible, (7\n% 4)]')).toBe('Array: [false,3]')
+    expect(await value('$Sun.visible = true')).toBe('Nil: null')
+    // Reading a property runs its getter once.
+    const counter = 'var script := GDScript.new()\nscript.source_code = "extends Node\\nvar reads := 0\\nvar counted: int:\\n\\tget:\\n\\t\\treads += 1\\n\\t\\treturn reads\\n"\n'
+      + 'script.reload()\nvar node := Node.new()\nnode.name = "Counter"\nnode.set_script(script)\nroot.add_child(node)'
+    expect(await value(counter)).toBe('Nil: null')
+    expect([await value('counted', '/root/Counter'), await value('counted if reads == 1 else 0', '/root/Counter')]).toEqual(['int: 1', 'int: 2'])
+    expect(await value('queue_free()', '/root/Counter')).toBe('Nil: null')
+    // An expression may await, and one whose time is over stops.
+    expect(await value('[await tree.create_timer(0.1).timeout, name]')).toBe('Array: [null,"Main"]')
+    const names = 'root.get_children(true).map(func(node): return str(node.name)).filter(func(name): return name.begins_with("WASDEngineEval"))'
+    const running = async (): Promise<string[]> => JSON.parse((await value(names)).replace('Array: ', '')) as string[]
+    const before = await running()
+    const waiting = await callTool(c, 'godot_eval', { expression: 'await tree.create_timer(30.0).timeout', timeout_seconds: 1 })
+    expect(text(waiting)).toContain('the expression did not finish within its time limit, so the game stopped it')
+    // Besides the evaluation that looks, which comes last, only code of an earlier case may still wait in the game.
+    expect(before).toEqual(expect.arrayContaining((await running()).slice(0, -1)))
+    const unknown = await callTool(c, 'godot_eval', { expression: 'missing_name + 1' })
+    expect(text(unknown)).toContain('Error: the expression does not compile:\nline 1: Parse Error: '
+      + 'Identifier "missing_name" not declared in the current scope.')
+    const failing = await callTool(c, 'godot_eval', { expression: 'get_node("Hero").explode() if visible else null' })
+    expect(text(failing)).toMatch(/^Error: the expression stopped at an error:\nline 1: .*explode/u)
   }, 240_000)
 
   it('starts the game and shows it after a wait in one call, and shows what an evaluation changed in the same call', async () => {

@@ -16,17 +16,16 @@
  * a sign-in.
  * @module @deepseek-ai/dsh-graphics-review
  */
-import { isAbsolute, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-game-addons'
 import type {} from '@deepseek-ai/dsh-game-mcp'
-import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { sessionFiles } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { GRAPHICS_REVIEW_ERROR } from './errors.ts'
+import { argumentError } from './errors.ts'
 import { graphicsReviewMcpProvider } from './mcp.ts'
 import { PROMPT_SECTION, sessionPrompt, TOOL_NAME, type ReviewAddon } from './prompt.ts'
 import { reviewImage, type ReviewSettings } from './review.ts'
@@ -122,25 +121,19 @@ export function apply(ctx: Context, config: Config): void {
     maxTokens: config.maxTokens,
     reasoningEffort: config.reasoningEffort,
   }
-  const base: Omit<GraphicsReviewHost, 'image'> = {
+  const host: GraphicsReviewHost = {
     limits: {
       maxBytes: config.maxImageBytes, maxEdge: config.maxImageEdge, maxPixels: config.maxImagePixels, minPixels: config.minImagePixels,
     },
     timeoutMs: config.timeoutMs,
     memoryMs: config.reviewMemoryMs,
     now: () => Date.now(),
+    image: sessionFiles(ctx, argumentError, 'image'),
     review: (request, exec) => reviewImage(ctx, settings, {
       ...request, addons: catalogAddons(ctx), tools: agentTools(ctx, exec),
     }, exec.signal),
   }
-  ctx.tools.register(graphicsReviewToolDefinition({
-    ...base,
-    async image(requested, exec) {
-      if (isAbsolute(requested)) return requested
-      if (exec.agent === undefined) throw new HarnessError('Pass image as an absolute path.', GRAPHICS_REVIEW_ERROR.argument)
-      return resolve(await ctx.workingDirectory.ensure(exec.agent, exec.signal), requested)
-    },
-  }, SESSION_WORDING))
+  ctx.tools.register(graphicsReviewToolDefinition(host, SESSION_WORDING))
   ctx.inject(['systemPrompt'], (inner) => {
     inner.systemPrompt.section({
       name: PROMPT_SECTION,
@@ -153,6 +146,6 @@ export function apply(ctx: Context, config: Config): void {
   })
   // Agents connected through WASD Engine's MCP server get the same tool.
   ctx.inject(['gameMcp'], (inner) => {
-    inner.effect(() => inner.gameMcp.provide(graphicsReviewMcpProvider(base)), 'graphics-review: game MCP tools')
+    inner.effect(() => inner.gameMcp.provide(graphicsReviewMcpProvider(host)), 'graphics-review: game MCP tools')
   })
 }

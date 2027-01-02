@@ -22,7 +22,7 @@ const HOST: WasdToolHost = new Proxy({} as WasdToolHost, {
   get: () => () => Promise.reject(new Error('no tool runs in this spec')),
 })
 const MULTIPLAYER_HOST: MultiplayerToolHost = new Proxy({} as MultiplayerToolHost, {
-  get: () => () => Promise.reject(new Error('no tool runs in this spec')),
+  get: (_host, name) => name === 'testTimeoutMs' ? 1 : () => Promise.reject(new Error('no tool runs in this spec')),
 })
 
 // The Session's surface as index.ts builds it; declaring the tools asks nothing of it.

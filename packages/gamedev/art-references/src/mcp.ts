@@ -11,7 +11,7 @@ import type { GameMcpContent, GameMcpProvider, GameMcpTool, JsonObject } from '@
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { MCP_INSTRUCTIONS } from './prompt.ts'
-import { isNetworkPath, referenceToolDefinitions, type ReferenceToolHost, type ReferenceToolSurface } from './tools.ts'
+import { isNetworkPath, referenceToolDefinitions, SAVE_NAMES, type ReferenceToolHost, type ReferenceToolSurface } from './tools.ts'
 import type { ModelImage } from './types.ts'
 
 /** Description of the project folder for connected agents. */
@@ -66,6 +66,7 @@ function mcpTool(definition: ToolDefinition, images: CapturedImages, folders: Ca
     name: definition.name,
     definition,
     inputSchema: { type: 'object', additionalProperties: false, properties: { project: PROJECT_PARAMETER, ...properties }, required: ['project', ...required] },
+    otherNames: SAVE_NAMES,
     readOnly: false,
     async prepare(args) {
       const { project, ...rest } = args

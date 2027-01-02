@@ -7,7 +7,8 @@
  * the worker appends its pid to it.
  */
 import { spawn } from 'node:child_process'
-import { appendFileSync, closeSync, writeSync } from 'node:fs'
+import { appendFileSync, closeSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -66,6 +67,8 @@ const keepAlive = () => { setInterval(() => {}, 1000) }
 if (stubborn) keepAlive()
 let ended = false
 let busy = false
+/** What `remember` stored, which `recall` reads, `save-state` writes to a file, and `load-state` reads from one. */
+let memory = null
 const queue = []
 
 if (mode !== 'no-stdin') {
@@ -158,6 +161,19 @@ async function handle({ id, method, params }) {
     }
     case 'pid':
       return send({ id, ok: true, result: process.pid })
+    case 'remember':
+      memory = params.value
+      return send({ id, ok: true, result: null })
+    case 'recall':
+      return send({ id, ok: true, result: memory })
+    case 'save-state': {
+      const path = join(params.directory, 'memory.json')
+      if (memory !== null) writeFileSync(path, JSON.stringify(memory))
+      return send({ id, ok: true, result: memory === null ? null : { path } })
+    }
+    case 'load-state':
+      memory = JSON.parse(readFileSync(params.path, 'utf8'))
+      return send({ id, ok: true, result: null })
     case 'shutdown':
       if (stubborn) return
       if (mode === 'ack-shutdown') send({ id, ok: true, result: null })

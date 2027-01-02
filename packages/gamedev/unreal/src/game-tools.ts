@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
 import type { GodotRunPhase, GodotSession } from '@deepseek-ai/dsh-godot'
-import { ATTACHED_IMAGE_SCHEMA, clamp } from '@deepseek-ai/dsh-game-mcp/kit'
+import { ATTACHED_IMAGE_SCHEMA, clamp, takesOtherForms, type OtherNames } from '@deepseek-ai/dsh-game-mcp/kit'
 import { defineTool, ToolContextUnavailableError, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { UnrealEditors } from './editor.ts'
 import { argumentError } from './errors.ts'
@@ -200,6 +200,12 @@ export function notRun(left: number, noun: string): string[] {
 function changedList(files: readonly string[]): string {
   const more = files.length - CHANGED_LISTED
   return `${files.slice(0, CHANGED_LISTED).join(', ')}${more > 0 ? `, and ${more} more` : ''}`
+}
+
+/** What agents also call arguments of these tools, by the tool's name. */
+const OTHER_NAMES: Readonly<Record<string, OtherNames>> = {
+  unreal_project: { name: ['project_name', 'title'] },
+  unreal_play: { steps: ['actions', 'events'] },
 }
 
 /**
@@ -483,5 +489,5 @@ export function gameTools(host: UnrealHost, surface: PictureSurface): ToolDefini
         return { game, editor }
       },
     }),
-  ]
+  ].map(definition => takesOtherForms(definition, OTHER_NAMES[definition.name]))
 }

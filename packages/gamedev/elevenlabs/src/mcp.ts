@@ -1,19 +1,21 @@
 /**
  * The ElevenLabs tools for agents connected through WASD Engine's MCP server: the Session's own tool definitions,
- * which need no Session, with each file named by an absolute path or by a path relative to a sound effect set's absolute
- * folder, and a set's picture sent as image bytes after its table. The audio is charged to the account WASD Engine is
- * signed in to, like the Session's own calls. A clone needs `consent: true`, which the agent may pass only after its
- * user confirmed the consent statement; WASD Engine's approval prompt does not reach these calls.
+ * which need no Session, with each file named by an absolute path, by one from the agent's game project, or by one
+ * relative to a sound effect call's folder, and a set's picture sent as image bytes after its table. The audio is
+ * charged to the account WASD Engine is signed in to, like the Session's own calls. A clone needs `consent: true`, which
+ * the agent may pass only after its user confirmed the consent statement; WASD Engine's approval prompt does not reach
+ * these calls.
  * @module @deepseek-ai/dsh-elevenlabs/src/mcp
  */
-import { isAbsolute } from 'node:path'
 import type { GameMcpContent, GameMcpProvider, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
+import { projectPaths, setCallPaths, type PathArguments } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { CONSENT_STATEMENT } from './consent.ts'
 import { argumentError } from './errors.ts'
 import { mcpDescription, mcpInstructions } from './guide.ts'
+import { SOUND_EFFECT_NAMES } from './sound-effect.ts'
 import type { AudioSwitch } from './switches.ts'
-import { elevenLabsToolDefinitions, type ElevenLabsToolHost, type ElevenLabsToolSurface } from './tools.ts'
+import { elevenLabsToolDefinitions, MUSIC_NAMES, SPEECH_NAMES, type ElevenLabsToolHost, type ElevenLabsToolSurface } from './tools.ts'
 
 /** The picture of each sound effect call, waiting for the call's result. */
 type CapturedPictures = WeakMap<ToolRunContext, Buffer>
@@ -45,23 +47,11 @@ function mcpSurface(pictures: CapturedPictures): ElevenLabsToolSurface {
 /** The `consent` parameter connected agents pass to a clone. */
 const CONSENT_PARAMETER = { type: 'boolean', description: `true only once your user confirmed: "${CONSENT_STATEMENT}"` } as const
 
-function absolute(value: unknown): boolean {
-  return typeof value === 'string' && isAbsolute(value)
-}
+/** The argument of a clone that holds its recordings, which it only reads. */
+const CLONE_PATHS: PathArguments = { names: new Set(['samples']), read: new Set(['samples']) }
 
-/**
- * What is wrong with the paths of a sound effect call from a connected agent, whose calls have no working directory:
- * the folder, a single sound's path, and without a folder each item's path must be absolute.
- * @param args - the agent's arguments.
- * @returns the refusal, or undefined.
- */
-function soundPathProblem(args: JsonObject): string | undefined {
-  if (args.folder !== undefined && !absolute(args.folder)) return 'folder must be an absolute path.'
-  if (args.path !== undefined && !absolute(args.path)) return 'path must be an absolute path.'
-  if (args.folder !== undefined || !Array.isArray(args.items)) return undefined
-  const index = args.items.findIndex(item => typeof item === 'object' && item !== null && !Array.isArray(item) && 'path' in item && !absolute(item.path))
-  return index < 0 ? undefined : `items[${index}].path must be an absolute path, or pass folder.`
-}
+/** The argument of speech and music that holds the file to write. */
+const FILE_PATHS: PathArguments = { names: new Set(['path']) }
 
 /**
  * Offer one ElevenLabs tool definition to connected agents.
@@ -86,24 +76,21 @@ function mcpTool(definition: ToolDefinition, pictures: CapturedPictures): GameMc
         definition,
         inputSchema: { type: 'object', additionalProperties: false, properties: { ...properties, consent: CONSENT_PARAMETER }, required: [...required, 'consent'] },
         readOnly: false,
-        prepare(args) {
-          const { consent, ...rest } = args
-          if (consent !== true) return Promise.reject(argumentError('Pass consent: true only after your user confirmed the consent statement; nothing was cloned.'))
-          const samples = rest.samples
-          if (!Array.isArray(samples) || !samples.every(absolute)) return Promise.reject(argumentError('samples must be absolute paths.'))
-          return Promise.resolve({ args: rest })
-        },
+        prepare: ({ consent, ...args }, call) => new Promise((resolve) => {
+          if (consent !== true) throw argumentError('Pass consent: true only after your user confirmed the consent statement; nothing was cloned.')
+          resolve({ args: projectPaths(args, CLONE_PATHS, call.projects, argumentError) })
+        }),
       }
     }
     case 'elevenlabs_sound_effect':
       return {
         name: definition.name,
         definition,
+        otherNames: SOUND_EFFECT_NAMES,
         readOnly: false,
-        prepare(args) {
-          const problem = soundPathProblem(args)
-          return problem === undefined ? Promise.resolve({ args }) : Promise.reject(argumentError(problem))
-        },
+        prepare: (args, call) => new Promise((resolve) => {
+          resolve({ args: projectPaths(args, setCallPaths(args), call.projects, argumentError) })
+        }),
         content: (value, args, exec): GameMcpContent[] => {
           const picture = pictures.get(exec)
           return [
@@ -116,11 +103,11 @@ function mcpTool(definition: ToolDefinition, pictures: CapturedPictures): GameMc
       return {
         name: definition.name,
         definition,
+        otherNames: definition.name === 'elevenlabs_speech' ? SPEECH_NAMES : MUSIC_NAMES,
         readOnly: false,
-        prepare(args) {
-          if (!absolute(args.path)) return Promise.reject(argumentError('path must be an absolute path.'))
-          return Promise.resolve({ args })
-        },
+        prepare: (args, call) => new Promise((resolve) => {
+          resolve({ args: projectPaths(args, FILE_PATHS, call.projects, argumentError) })
+        }),
       }
   }
 }

@@ -20,7 +20,7 @@ const CONVENTIONS: readonly string[] = ['name', 'at', 'rot', 'mat', 'seed']
  * the {@link CONVENTIONS}.
  */
 const OPENING = 'wasd_model reference: every function that `from wasd_model import *` gives, with all of its parameters and their '
-  + 'defaults; the import also gives bpy, bmesh, math, np (numpy), Vector, and Matrix. A function that makes an object '
+  + 'defaults; the import also gives bpy, bmesh, math, np (numpy), Vector, Matrix, Color, PI, and TAU. A function that makes an object '
   + 'returns it, and one whose first parameter is `ob` changes `ob` in place and returns it, except copy(). Where an entry '
   + 'does not say otherwise, `name` is the name of the object that the function makes, `at` is a shape\'s center (the '
   + 'origin of a lathe\'s profile or an extrude\'s outline), `rot` turns the shape about `at` by degrees about the '
@@ -152,8 +152,8 @@ describe('the wasd_model reference', () => {
   })
 
   it('names in its opening paragraph the other names that the import gives and the function that takes ob without changing it', () => {
-    expect(library.imports).toEqual(['bpy', 'bmesh', 'math', 'np', 'Vector', 'Matrix'])
-    expect(OPENING).toContain('the import also gives bpy, bmesh, math, np (numpy), Vector, and Matrix.')
+    expect(library.imports).toEqual(['bpy', 'bmesh', 'math', 'np', 'Vector', 'Matrix', 'Color', 'PI', 'TAU'])
+    expect(OPENING).toContain('the import also gives bpy, bmesh, math, np (numpy), Vector, Matrix, Color, PI, and TAU.')
     const named = [...OPENING.matchAll(/(\w+)\(\)/gu)].map(([, name = '']) => name)
     expect(named).toEqual(['copy'])
     expect(library.functions.get('copy')?.parameters[0]).toBe('ob')

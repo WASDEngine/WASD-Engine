@@ -9,7 +9,8 @@
 import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
-  ATTACHED_IMAGE_SCHEMA, checkedInteger, kilobytes, savedCounts, shownPreview, textBlocks, WRITTEN_FILES_SCHEMA, type PreviewSurface,
+  ATTACHED_IMAGE_SCHEMA, checkedInteger, kilobytes, LIBRARY_ARGUMENT_NAMES, savedCounts, shownPreview, takesOtherForms, textBlocks,
+  WRITTEN_FILES_SCHEMA, type PreviewSurface,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 import { defineTool, ToolArgsError, type InferValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { ASSET_ID_PATTERN, KINDS, type AmbientCgApi } from './api.ts'
@@ -532,5 +533,5 @@ export function ambientCgToolDefinitions(host: AmbientCgToolHost, surface: Ambie
         license: LICENSE,
       }
     },
-  })]
+  })].map(definition => takesOtherForms(definition, LIBRARY_ARGUMENT_NAMES))
 }

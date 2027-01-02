@@ -199,7 +199,7 @@ class CreatorTests(CreatorFixture):
                 result = self.create(self.spec)
                 self.assertEqual(result["ok"], ok, result)
                 self.assertEqual(self.mark.is_file(), ok)
-        self.assertEqual(result, {"ok": False, "reason": f"{FOLDER} already exists. Choose a new name.", "fallback": False})
+        self.assertEqual(result, {"ok": False, "reason": f"{FOLDER} already exists. Choose a new name.", "fallback": False, "taken": FOLDER})
         self.editor.build_meta_human.assert_not_called()
         self.assets.delete_loaded_asset.assert_called_once_with(self.draft)
         self.assertTrue((folder / "Own.uasset").is_file())

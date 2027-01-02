@@ -42,7 +42,7 @@ async function check(config: FakeGodotConfig, paths: readonly string[], override
   const project = await writeProject(join(dir.root, 'game'), config)
   return checkScripts({
     subprocess: host.subprocess, runtime: { kind: 'libgodot', runner: dir.fakeGodot, library: dir.fakeLibrary }, projectDir: project, checkScript: '/check.gd',
-    paths, hostPid: process.pid, timeoutMs: 5000, graceMs: 500, outputBytes: 64 * 1024, signal, ...overrides,
+    paths, hostPid: process.pid, timeoutMs: 5000, silenceMs: 5000, graceMs: 500, outputBytes: 64 * 1024, signal, ...overrides,
   })
 }
 
@@ -69,7 +69,7 @@ async function projectFixture(config: FakeGodotConfig): Promise<ProjectFixture> 
       await tick()
       return checkProject({
         imports, subprocess: host.subprocess, runtime: { kind: 'libgodot', runner: dir.fakeGodot, library: dir.fakeLibrary }, projectDir: project,
-        checkScript: '/check.gd', paths, hostPid: process.pid, timeoutMs: 5000, graceMs: 500, outputBytes: 64 * 1024, signal, ...overrides,
+        checkScript: '/check.gd', paths, hostPid: process.pid, timeoutMs: 5000, silenceMs: 5000, graceMs: 500, outputBytes: 64 * 1024, signal, ...overrides,
       })
     },
   }
@@ -247,7 +247,23 @@ describe('selectScripts', () => {
     expect(await selectScripts(project, dir.root, undefined, signal)).toEqual({ paths: ['res://levels/one.gd', 'res://main.gd'], total: 2 })
     expect(await selectScripts(project, dir.root, ['game/levels', 'res://levels/one.gd', join(project, 'main.gd')], signal))
       .toEqual({ paths: ['res://levels/one.gd', 'res://main.gd'], total: 3 })
-    await expect(selectScripts(project, dir.root, ['game/project.godot'], signal)).rejects.toThrow('is not a .gd script.')
     expect(CHECK_SCRIPT_LIMIT).toBe(400)
+  })
+
+  it('leaves out missing files and files that are no scripts, and says so of the first ten', async () => {
+    const dir = await folder('left-out')
+    const project = await writeProject(join(dir.root, 'game'))
+    await writeFile(join(project, 'main.gd'), '')
+    expect(await selectScripts(project, dir.root, ['res://old.gd', 'res://main.gd', 'game/project.godot'], signal)).toEqual({
+      paths: ['res://main.gd'], total: 1,
+      leftOut: [`res://old.gd does not exist in the project ${project}.`, 'game/project.godot is not a .gd script.'],
+    })
+    const many = Array.from({ length: 13 }, (_, index) => `res://old${index}.gd`)
+    const { leftOut } = await selectScripts(project, dir.root, [...many, 'res://main.gd'], signal)
+    expect(leftOut).toHaveLength(11)
+    expect(leftOut?.at(-1)).toBe('3 more paths name no .gd script.')
+    await expect(selectScripts(project, dir.root, ['game/project.godot', 'res://old.gd'], signal))
+      .rejects.toThrow(new GodotCheckError(`game/project.godot is not a .gd script. res://old.gd does not exist in the project ${project}.`))
+    await expect(selectScripts(project, dir.root, ['res://main.gd', '/elsewhere/a.gd'], signal)).rejects.toThrow('is outside the project')
   })
 })

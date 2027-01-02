@@ -95,6 +95,10 @@ extends SceneTree
 ## as other systems do, which KEY_ALIASES lists, such as "ArrowLeft", "Esc", or "Cmd"; an unknown key or input action
 ## fails the sequence with the names that would work.
 ##
+## An `eval` `expression` runs as a Godot Expression on `node`, or on the current scene. Where an Expression would refuse
+## it, ignore a part of it, such as the condition of `a if b else c`, or fail for a name that it does not know, such as a
+## class, it runs as `code` instead, in which the names that the node has are read from it, as they are in an Expression.
+##
 ## `eval` code that awaits answers once it returns, or with an error once its `timeoutMs` of real time has passed, which
 ## carries `timedOut: true`, or a `cancel` request names it. The code then keeps running, unless its request carried
 ## `stoppable: true`: the harness then frees the node that runs the code, which ends the code where it awaits, while the
@@ -127,7 +131,7 @@ extends SceneTree
 ## Every answer follows the log entries the game logged before it, so the lines that `eval` code printed and the errors
 ## it logged reach the Host before its answer. The error answer of `eval` code that stopped at an error carries
 ## `script`, the path under which the code was compiled: its message lists the entries of that file that the game
-## logged while the code ran, which the log holds too. Code compiled as one expression, whose value `run` returns, and
+## logged while the code ran, which the log holds too. Code compiled as one expression, whose value it returns, and
 ## whose only error is VOID_VALUE_ERROR answers that it returned nothing, and the error stays out of the log: GDScript
 ## logs it when a value comes from a native method without one that it resolves only while the code runs, such as
 ## `hide()` on the node that `get_node()` returns, and only after the call ran.
@@ -210,10 +214,18 @@ const AUDIO_SILENT_DB := -200.0  # lowest volume or peak in a capture's answer: 
 const RUNTIME_SINGLETON := &"WASDEngineRuntime"
 # DisplayServer metadata in which the WASD Engine LibGodot build publishes the CAContext id of the embedded display server's layer.
 const LAYER_CONTEXT_META := &"wasd_layer_context_id"
-# `eval` code compiles as the body of `run` in a script of its own, under a path that names the script in its errors. The
-# names it may use are members, so the code may declare its own of the same names.
-const CODE_HEAD := "extends Node\n\n\nvar tree: SceneTree\nvar root: Window\nvar scene: Node\nvar node: Object\n\n\nfunc run():\n"
-const CODE_HEAD_LINES := 10
+# `eval` code compiles as the body of `wasd_run` in a script of its own, under a path that names the script in its
+# errors. The names it may use are members, so the code may declare its own of the same names. An expression reads its
+# base from `wasd_base`, a name that it does not declare itself.
+const CODE_HEAD := "extends Node\n\n\nvar tree: SceneTree\nvar root: Window\nvar scene: Node\nvar node: Object\nvar wasd_base: Object\n\n\nfunc wasd_run():\n"
+const CODE_MEMBERS := ["tree", "root", "scene", "node"]
+const WARNING_SETTINGS := "debug/gdscript/warnings/"  # the project settings of GDScript's warnings, one for each by its name
+# What a property list holds besides properties.
+const PROPERTY_HEADINGS := PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP
+# A string of GDScript, and the parts of its code that the harness looks at: a comment, a `$Path` or `%Name`, a name that
+# follows no dot, a bracket, a comma, and a line's end, which a backslash continues.
+const QUOTED := "\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|\"(?:\\\\[\\s\\S]|[^\"\\\\])*\"|'(?:\\\\[\\s\\S]|[^'\\\\])*'"
+const CODE_TOKENS := QUOTED + "|#[^\\n]*|(?<path>\\$(?:" + QUOTED + "|[%\\w]+(?:/[%\\w]+)*)|%[A-Za-z_]\\w*)|(?<![\\w.@])(?<word>[A-Za-z_]\\w*)(?![\"'])|[(\\[{)\\]},]|\\\\?\\n"
 const EVAL_PATH := "res://wasd_eval_%d.gd"
 const VOID_VALUE_ERROR := 'Trying to get a return value of a method that returns "void"'
 const REGION_MAX_FACTOR := 8  # largest whole factor by which a small screenshot region grows
@@ -1865,19 +1877,23 @@ func _eval(id, message: Dictionary, now: float) -> void:
 		if base == null:
 			_reply_error(id, "no node at %s" % path)
 			return
+	var deadline := _deadline(id, message, now)
+	if deadline < 0.0:
+		return
+	var stoppable := bool(message.get("stoppable", false))
 	if message.has("code"):
-		var deadline := _deadline(id, message, now)
-		if deadline >= 0.0:
-			# A coroutine called through a Callable: the code may await, and its answer follows when it returns.
-			_run_code.call(id, str(message["code"]), base, deadline, bool(message.get("stoppable", false)))
+		# A coroutine called through a Callable: the code may await, and its answer follows when it returns.
+		_run_code.call(id, str(message["code"]), base, deadline, stoppable)
 		return
 	var names := PackedStringArray(["tree", "root", "scene"])
 	var values: Array = [self, root, current_scene]
 	_add_global_names(names, values)
+	var source := str(message.get("expression", ""))
 	var expression := Expression.new()
-	var error := expression.parse(str(message.get("expression", "")), names)
-	if error != OK:
-		_reply_error(id, expression.get_error_text())
+	# An Expression ignores what follows the part that it understands, such as the condition in `a if b else c`. Inside
+	# parentheses it refuses that.
+	if expression.parse("(\n" + source + "\n)", names) != OK or not _expression_names(source, names, base):
+		_run_code.call(id, _on_base(source, names, base), base, deadline, stoppable, "expression")
 		return
 	var value = expression.execute(values, base, false)
 	if expression.has_execute_failed():
@@ -1904,18 +1920,101 @@ func _add_global_names(names: PackedStringArray, values: Array) -> void:
 			values.append(node)
 
 
+## Whether an Expression with the inputs `names` knows every name in `source`: an input, a function or type of its own,
+## or what `base` has. It knows no global constants, no classes, and no functions of GDScript alone, such as `load`.
+func _expression_names(source: String, names: PackedStringArray, base: Object) -> bool:
+	for found in RegEx.create_from_string(CODE_TOKENS).search_all(source):
+		var word := found.get_string("word")
+		if word.is_empty() or names.has(word) or word == "self" and base != null or _has_name(base, word):
+			continue
+		var probe := Expression.new()
+		if probe.parse(word) != OK:
+			continue
+		probe.execute([], null, false)
+		if probe.has_execute_failed():
+			return false
+	return true
+
+
+## Whether `base` has a property, constant, signal, or method of that name. `in` reads a property to tell, which runs its
+## getter, so the properties that `base` lists count before it.
+func _has_name(base: Object, name: String) -> bool:
+	if base == null or base.has_method(name):
+		return base != null
+	for property in base.get_property_list():
+		if property["name"] == name and property["usage"] & PROPERTY_HEADINGS == 0:
+			return true
+	return name in base
+
+
+## Returns `source` with the names that `base` has read from `wasd_base`, as an Expression reads names without a base,
+## unless they are in `names` or `source` declares them: a lambda's parameters are its own up to where it ends. `self`,
+## `$Path`, and `%Name` are the base's too.
+func _on_base(source: String, names: PackedStringArray, base: Object) -> String:
+	var function := RegEx.create_from_string("\\Gfunc\\s*(?<name>\\w*)\\s*\\((?<parameters>[^)]*)")
+	var value := RegEx.create_from_string("[\\w)\\]}\"'](?<!\\bif|\\belse|\\bnot|\\band|\\bor|\\bin|\\breturn|\\bawait)\\s*$")
+	var scopes := [{"depth": 0, "names": {}}]  # the names that the code declares, then those of each function around
+	var depth := 0
+	var declares := false
+	var code := ""
+	var at := 0
+	var statement := 0  # where the last statement starts that a line of the code begins
+	for found in RegEx.create_from_string(CODE_TOKENS).search_all(source):
+		var token := found.get_string()
+		var word := found.get_string("word")
+		var path := found.get_string("path")
+		var replaced := token
+		var operator := ""
+		if path.begins_with("%") and value.search(source.substr(statement, found.get_start() - statement)) != null:
+			# After a value, `%` divides or formats, and a name follows it.
+			operator = "%"
+			word = path.substr(1)
+			path = ""
+		if declares:
+			scopes[-1]["names"][word] = true
+		declares = word in ["var", "const", "for"]
+		if token in "([{":
+			depth += 1
+		elif token in ")]},\n":
+			depth -= int(token in ")]}")
+			# A comma ends a lambda among arguments, and a line without indentation ends a function of its own.
+			var ends := token == "," or token == "\n" and not source.substr(found.get_end(), 1) in " \t\n"
+			while scopes.size() > 1 and depth < scopes[-1]["depth"] + int(ends):
+				scopes.pop_back()
+			if token == "\n" and depth == scopes[-1]["depth"]:
+				statement = found.get_end()
+		elif word == "func":
+			var declared := function.search(source, found.get_start())
+			var scope := {"depth": depth, "names": {}}
+			if declared != null:
+				scopes[0]["names"][declared.get_string("name")] = true
+				for parameter in declared.get_string("parameters").split(","):
+					scope["names"][parameter.get_slice(":", 0).get_slice("=", 0).strip_edges()] = true
+			scopes.append(scope)
+		elif not path.is_empty():
+			path = path.trim_prefix("$")
+			replaced = "wasd_base.get_node(%s)" % (path if path[0] in "\"'" else "\"%s\"" % path)
+		elif word == "self":
+			replaced = operator + "wasd_base"
+		elif not word.is_empty() and not names.has(word) and not scopes.any(func(scope): return scope["names"].has(word)) and _has_name(base, word):
+			replaced = operator + "wasd_base." + word
+		code += source.substr(at, found.get_start() - at) + replaced
+		at = found.get_end()
+	return code + source.substr(at)
+
+
 ## Runs `code` as the body of a GDScript function, which may use lambdas, the engine singletons, the autoloads, and
-## `await`, and answers with the value it returns, or with its compile or script errors. Its answer waits for an
-## `await` until `deadline` (real seconds, 0 for none), when it answers that the code did not finish; `stoppable` code
-## then stops, as it does on `cancel`. The header says how it answers an expression whose value comes from a native
-## method without a return value.
-func _run_code(id, code: String, base: Object, deadline: float, stoppable: bool) -> void:
+## `await`, and answers with the value it returns, or with its compile or script errors, which call it `what`. Its
+## answer waits for an `await` until `deadline` (real seconds, 0 for none), when it answers that the code did not finish;
+## `stoppable` code then stops, as it does on `cancel`. The header says how it answers an expression whose value comes
+## from a native method without a return value.
+func _run_code(id, code: String, base: Object, deadline: float, stoppable: bool, what := "code") -> void:
 	_eval_serial += 1
 	var path := EVAL_PATH % _eval_serial
 	var compiled := _compile_code(code, path)
-	var script: GDScript = compiled[0]
+	var script: GDScript = compiled["script"]
 	if script == null:
-		_reply_error(id, "the code does not compile:\n%s" % _code_errors(compiled[2], compiled[1]))
+		_reply_error(id, "the %s does not compile:\n%s" % [what, _code_errors(compiled["errors"], compiled["lines"])])
 		return
 	var runner: Node = script.new()
 	runner.name = "WASDEngineEval%d" % _eval_serial
@@ -1924,18 +2023,19 @@ func _run_code(id, code: String, base: Object, deadline: float, stoppable: bool)
 	runner.set("root", root)
 	runner.set("scene", current_scene)
 	runner.set("node", base)
+	runner.set("wasd_base", base)
 	# An internal child is not one of the root's children, so the game's own lookups do not meet it.
 	root.add_child(runner, false, Node.INTERNAL_MODE_BACK)
 	_evals[id] = deadline
 	if stoppable:
-		_stoppable_evals[id] = [runner, path]
+		_stoppable_evals[id] = [runner, path, what]
 	_logger.watch(path, false)
 	# Code that `_stop_eval` stops never returns here.
-	var value = await runner.call("run")
+	var value = await runner.call("wasd_run")
 	_stoppable_evals.erase(id)
 	var errors := _logger.unwatch(path)
 	runner.queue_free()
-	if compiled[1] == CODE_HEAD_LINES + 1 and errors.size() == 1 and str(errors[0].get("message", "")) == VOID_VALUE_ERROR:
+	if compiled["single"] and errors.size() == 1 and str(errors[0].get("message", "")) == VOID_VALUE_ERROR:
 		# The expression's value comes from a native method without one, which GDScript checks after the call ran.
 		_logger.discard(path)
 		errors = []
@@ -1943,44 +2043,136 @@ func _run_code(id, code: String, base: Object, deadline: float, stoppable: bool)
 		return
 	_evals.erase(id)
 	if not errors.is_empty():
-		_reply_error(id, "the code stopped at an error:\n%s" % _code_errors(errors, compiled[1]), path)
+		_reply_error(id, "the %s stopped at an error:\n%s" % [what, _code_errors(errors, compiled["lines"])], path)
 		return
 	_reply(id, {"value": _json_value(value), "valueType": type_string(typeof(value))})
 
 
-## Compiles `code` as `run`'s body under `path`: first as one expression whose value `run` returns, then as statements.
-## Returns [script or null, the lines before the code, and the statements' errors when neither compiles]; the
-## errors of these compiles stay out of the log.
-func _compile_code(code: String, path: String) -> Array:
-	var body := code.dedent().strip_edges(false, true)
-	var unit := "\t"
-	for line in body.split("\n"):
+## Compiles `code` under `path` as the body of `wasd_run`: first as one expression whose value `wasd_run` returns, then
+## as statements, or as `_declaring_form` says when it declares functions of its own. Returns the `script`, null when
+## nothing compiles, the line of the code of each of its `lines`, 0 for the harness's own, whether it is a `single`
+## expression, and the `errors` of the last form; the errors of these compiles stay out of the log.
+func _compile_code(code: String, path: String) -> Dictionary:
+	var body := code.dedent().strip_edges(false, true).split("\n")
+	var indent := "\t"
+	for line in body:
 		if line.begins_with(" "):
-			unit = "    "
+			indent = "    "
 			break
-	var statements := ""
-	for line in body.split("\n"):
-		statements += unit + line + "\n"
-	var errors: Array = []
-	for form in [[unit + "return (\n" + body + "\n)\n", CODE_HEAD_LINES + 1], [statements, CODE_HEAD_LINES]]:
+	var continued := _continued_lines("\n".join(body))
+	var expression := []
+	var statements := []
+	for index in body.size():
+		# Indentation would become part of a string that the line starts in.
+		statements.append([body[index] if continued.get(index, false) else indent + body[index], index + 1])
+		# The lines of a lambda have to stand deeper than the `return` before them.
+		expression.append([indent + "return (" + body[index], index + 1] if index == 0 else statements[index])
+	expression.append([")", 0])
+	var head := _code_head()
+	var declaring := _declaring_form(body, statements, continued, indent)
+	var compiled := {"script": null, "lines": PackedInt32Array(), "errors": [{"message": "It only declares functions: add a line that calls one."}]}
+	if declaring.has("lines") and not declaring["runs"]:
+		return compiled
+	for form in [declaring["lines"]] if declaring.has("lines") else [expression, statements]:
+		var lines := PackedInt32Array()
+		lines.resize(head.count("\n"))
+		lines.fill(0)
+		var text := PackedStringArray()
+		for line in form:
+			text.append(line[0])
+			lines.append(line[1])
 		var script := GDScript.new()
-		script.source_code = CODE_HEAD + form[0]
+		script.source_code = head + "\n".join(text) + "\n"
 		script.take_over_path(path)
 		_logger.watch(path, true)
 		var error := script.reload()
-		errors = _logger.unwatch(path)
+		compiled = {"script": script if error == OK else null, "lines": lines, "single": form == expression, "errors": _logger.unwatch(path)}
 		if error == OK:
-			return [script, form[1], []]
-	return [null, CODE_HEAD_LINES, errors]
+			break
+	return compiled
 
 
-## Lists log entries of `eval` code as lines of the code: `line N: message`.
-func _code_errors(entries: Array, offset: int) -> String:
-	var lines := PackedStringArray()
+## Returns CODE_HEAD, and before it the annotation that has GDScript leave out all of its warnings, which the project may
+## have it treat as errors.
+func _code_head() -> String:
+	var warnings := PackedStringArray()
+	for property in ProjectSettings.get_property_list():
+		var name: String = property["name"]
+		# The other settings there are switches, and folders.
+		if name.begins_with(WARNING_SETTINGS) and property["type"] == TYPE_INT:
+			warnings.append("\"%s\"" % name.trim_prefix(WARNING_SETTINGS))
+	return CODE_HEAD if warnings.is_empty() else "@warning_ignore_start(%s)\n%s" % [", ".join(warnings), CODE_HEAD]
+
+
+## Returns the `lines`, each with its number in the code, of code whose top level declares functions or classes, which
+## GDScript allows only outside a function: they and its constants, enumerations, and signals follow `wasd_run`, whose
+## body holds the other lines of `body`, as `indented` has them, and `runs` says whether there is any statement. A
+## variable of the top level that they mention is declared there too and set where the code declares it. Returns nothing
+## for code that declares neither functions nor classes.
+func _declaring_form(body: PackedStringArray, indented: Array, continued: Dictionary, indent: String) -> Dictionary:
+	var declaration := RegEx.create_from_string("^(?:(?<function>(?:static\\s+)?func\\s+\\w|class\\s)|(?:enum|const|signal)\\b)")
+	var form := []
+	var members := []
+	var declares := false
+	var runs := false
+	var member := false
+	for index in body.size():
+		var line := body[index]
+		if not continued.has(index) and not line.is_empty() and not line[0] in " \t#":
+			var found := declaration.search(line)
+			member = found != null
+			declares = declares or member and not found.get_string("function").is_empty()
+			runs = runs or not member
+		if member:
+			members.append([line, index + 1])
+		else:
+			form.append(indented[index])
+	if not declares:
+		return {}
+	var mentioned := {}
+	for found in RegEx.create_from_string(CODE_TOKENS).search_all("\n".join(members.map(func(line): return line[0]))):
+		mentioned[found.get_string("word")] = true
+	var variable := RegEx.create_from_string("^var\\s+(?<name>\\w+)\\s*(?<type>:\\s*\\w[^=#]*?)?\\s*(?::?=\\s*(?<value>.*))?$")
+	for at in form.size():
+		var line: int = form[at][1]
+		var found := variable.search(body[line - 1]) if not continued.has(line - 1) else null
+		if found != null and mentioned.has(found.get_string("name")):
+			var name := found.get_string("name")
+			if not name in CODE_MEMBERS:
+				members.append(["var %s%s" % [name, found.get_string("type")], line])
+			var value := found.get_string("value")
+			form[at] = [indent + ("pass" if value.is_empty() else "%s = %s" % [name, value]), line]
+	return {"lines": form + members, "runs": runs}
+
+
+## Returns the indexes of the lines of `code` that start inside a string, as true, or inside brackets or after a
+## backslash that continues a line, as false.
+func _continued_lines(code: String) -> Dictionary:
+	var continued := {}
+	var line := 0
+	var depth := 0
+	for found in RegEx.create_from_string(CODE_TOKENS).search_all(code):
+		var token := found.get_string()
+		if token in "([{":
+			depth += 1
+		elif token in ")]}":
+			depth -= 1
+		for _newline in token.count("\n"):
+			line += 1
+			if depth > 0 or token != "\n":
+				continued[line] = token[0] in "\"'"
+	return continued
+
+
+## Lists log entries of `eval` code as lines of the code: `line N: message`. `lines` holds the line of the code of each
+## line of the script, 0 for a line that the harness added.
+func _code_errors(entries: Array, lines: PackedInt32Array) -> String:
+	var listed := PackedStringArray()
 	for entry in entries:
-		var line := int(entry.get("line", 0)) - offset
-		lines.append(("line %d: %s" % [line, entry.get("message", "")]) if line > 0 else str(entry.get("message", "")))
-	return "\n".join(lines) if not lines.is_empty() else "Godot reported no details."
+		var at := int(entry.get("line", 0)) - 1
+		var line := lines[at] if at >= 0 and at < lines.size() else 0
+		listed.append(("line %d: %s" % [line, entry.get("message", "")]) if line > 0 else str(entry.get("message", "")))
+	return "\n".join(listed) if not listed.is_empty() else "Godot reported no details."
 
 
 ## Answers the `eval` code still awaiting past its deadline, whose value is dropped: `stoppable` code stops, and other
@@ -1991,8 +2183,9 @@ func _advance_evals(now: float) -> void:
 		if deadline > 0.0 and now >= deadline:
 			_evals.erase(id)
 			if _stoppable_evals.has(id):
+				var what: String = _stoppable_evals[id][2]
 				_stop_eval(id)
-				_reply_error(id, "the code did not finish within its time limit, so the game stopped it", "", true)
+				_reply_error(id, "the %s did not finish within its time limit, so the game stopped it" % what, "", true)
 			else:
 				_reply_error(id, "the code did not finish within its time limit; it keeps running in the game", "", true)
 

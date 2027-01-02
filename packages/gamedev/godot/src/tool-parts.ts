@@ -27,6 +27,9 @@ export const WEB_RUN_DESCRIPTION = 'true runs the game as its Web build plays: w
 /** Most errors and warnings listed in a `godot_run` result. */
 export const STARTUP_ENTRIES = 20
 
+/** Longest delay of a Node timer; a longer one would fire at once. */
+export const MAX_TIMER_MS = 2 ** 31 - 1
+
 /** How long `godot_run` keeps collecting startup logs after the game runs. */
 export const STARTUP_LOG_WINDOW_MS = 1000
 
@@ -398,6 +401,16 @@ async function readyGame(host: GodotToolHost, agent: Agent, session: GodotSessio
 }
 
 /**
+ * The time limit of a tool call that may first start the game that it needs, or import the project.
+ * @param host - plugin operations the tools call, which know how long a start may take.
+ * @param seconds - the longest time that the call itself needs.
+ * @returns milliseconds.
+ */
+export function limitAfterStart(host: Pick<GodotToolHost, 'startLimitMs'>, seconds: number): number {
+  return Math.min(host.startLimitMs + seconds * 1000, MAX_TIMER_MS)
+}
+
+/**
  * Wait for the startup logs of a game that a call started: until `STARTUP_LOG_WINDOW_MS` passed or the game ended.
  * @param run - the started run.
  * @param signal - the call's cancellation.
@@ -497,14 +510,14 @@ export async function invoke<T extends object>(
 }
 
 /**
- * The schema of one input event of `godot_input` and the tools that send input. It is open, because
- * `parseToolInputEvents` reads Godot's own names of some fields and names any other that no event has.
+ * The schema of one input event of `godot_input` and the tools that send input. Its fields and its kinds are open,
+ * because `parseToolInputEvents` reads other names of some, such as Godot's own, and names any other that no event has.
  */
 export const EVENT_SCHEMA = {
   type: 'object',
   additionalProperties: true,
   properties: {
-    kind: { type: 'string', enum: ['key', 'text', 'mouse_button', 'mouse_motion', 'action', 'joy_button', 'joy_axis', 'wait'], description: 'Event kind.' },
+    kind: { type: 'string', description: 'key, text, mouse_button, mouse_motion, action, joy_button, joy_axis, or wait.' },
     wait: { type: 'number', description: 'Seconds to wait before the next event: a wait on its own, or after an event of another kind.' },
     key: { type: 'string', description: 'key: Godot key name such as W, Space, Left, Enter, Escape, Shift.' },
     keycode: { type: 'integer', description: 'key: Godot keycode, instead of key.' },

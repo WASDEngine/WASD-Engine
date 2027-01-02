@@ -18,6 +18,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { ModelApi } from './api.ts'
 import type { ParameterTexts } from './call.ts'
+import { refusal } from './errors.ts'
 import { modelMcpProvider } from './mcp.ts'
 import { AFTER_WAIT_MS } from './run.ts'
 import { modelToolDefinition, type ModelToolHost } from './tools.ts'
@@ -88,7 +89,7 @@ export function apply(ctx: Context, config: Config): void {
     waitMs: config.waitMs,
     pollIntervalMs: config.pollIntervalMs,
     busyPauseMs: config.busyPauseMs,
-    file: sessionFiles(ctx),
+    file: sessionFiles(ctx, refusal),
   }
   offerTools(ctx, {
     on: () => config.enabled.get(),

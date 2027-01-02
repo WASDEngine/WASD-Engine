@@ -16,11 +16,12 @@ import { realpath, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { GRAPHICS_REVIEW_ERROR } from './errors.ts'
+import { argumentError, GRAPHICS_REVIEW_ERROR } from './errors.ts'
 import { readReviewImage, type ImageLimits } from './image.ts'
 import { NOTHING_TO_FIX, TOOL_NAME } from './prompt.ts'
 import type { ReviewRequest } from './review.ts'
 import { REVIEW_KINDS, REVIEWS, ReviewedWorks, type ReviewKind } from './works.ts'
+import { takesOtherForms, type OtherNames } from '@deepseek-ai/dsh-game-mcp/kit'
 
 /** What the tool needs from the plugin on one surface. */
 export interface GraphicsReviewHost {
@@ -69,6 +70,15 @@ export const SESSION_WORDING: GraphicsReviewWording = {
     + 'tool saved, such as godot_play with save, a numbered sheet of a set of images that image_generate or asset_sheet saved, a render, '
     + 'a generated image, a texture, or a sprite sheet.',
   work: WORK_DESCRIPTION,
+}
+
+/** What agents also call the arguments of the tool. */
+export const REVIEW_ARGUMENT_NAMES: OtherNames = {
+  image: ['path', 'image_path', 'file', 'file_path', 'screenshot', 'images'],
+  kind: ['type', 'category'],
+  work: ['name', 'title', 'batch'],
+  subject: ['description', 'what', 'work'],
+  goal: ['style', 'look', 'art_style', 'art_direction'],
 }
 
 const STRING = { type: 'string', required: true } as const
@@ -161,7 +171,7 @@ function reviewNote(work: string, number: number, most: number, review: string):
  */
 export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: GraphicsReviewWording): ToolDefinition {
   const works = new ReviewedWorks(host.memoryMs, host.now)
-  return defineTool({
+  return takesOtherForms(defineTool({
     name: TOOL_NAME,
     description: 'Have a specialized graphics expert reviewer model critique an image of the game\'s graphics, the way a game art director '
       + 'and technical artist would: readability, art direction, lighting, materials, shapes, composition, UI, and technical flaws. Use it '
@@ -207,17 +217,15 @@ export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: 
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const subject = args.subject.trim()
-      if (subject === '') throw new HarnessError('Pass subject: what the image shows and what it is for.', GRAPHICS_REVIEW_ERROR.argument)
+      if (subject === '') throw argumentError('Pass subject: what the image shows and what it is for.')
       const work = args.work.trim().replaceAll(/\s+/gu, ' ')
       if (work === '') {
-        throw new HarnessError(
-          'Pass work: a short name for the work under review, the same in each review of a batch.', GRAPHICS_REVIEW_ERROR.argument,
-        )
+        throw argumentError('Pass work: a short name for the work under review, the same in each review of a batch.')
       }
       // A Windows network path (`\\host\share`, `//host/share`) would connect to another computer with the user's
       // credentials as soon as the tool looked it up.
       if (/^[\\/]{2}/u.test(args.image)) {
-        throw new HarnessError(`${args.image} is a network path; pass an image on this computer.`, GRAPHICS_REVIEW_ERROR.argument)
+        throw argumentError(`${args.image} is a network path; pass an image on this computer.`)
       }
       const path = await host.image(args.image, exec)
       const owner = exec.agent === undefined ? `project:${await gameProject(path)}` : `session:${exec.agent.session.id}`
@@ -249,5 +257,5 @@ export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: 
       place.given(review)
       return { image: path, review, note: reviewNote(work, turn.number, most, review) }
     },
-  })
+  }), REVIEW_ARGUMENT_NAMES)
 }

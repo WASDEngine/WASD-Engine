@@ -1,7 +1,7 @@
 """wasd_model: make a 3D model from a short Python script. ``from wasd_model import *`` gives the shapes, edits,
-materials, parts, and options of a model, and also bpy, bmesh, math, np (numpy), Vector, and Matrix. Units are
-meters, -Y is the model's front (+Z in Godot), +Z is up, and the ground is z = 0. build_models runs a script in a new
-Blender process and then ``finish``, which bakes, exports, saves, measures, and pictures the model.
+materials, parts, and options of a model, and also bpy, bmesh, math, np (numpy), Vector, Matrix, Color, PI, and TAU.
+Units are meters, -Y is the model's front (+Z in Godot), +Z is up, and the ground is z = 0. build_models runs a script
+in a new Blender process and then ``finish``, which bakes, exports, saves, measures, and pictures the model.
 
 Without Blender only the plain rules in ``wasd_model.plan`` and ``wasd_model.report`` import, for tests."""
 
@@ -13,11 +13,13 @@ except ModuleNotFoundError:
     bpy = None
 
 if bpy is not None:
+    from math import pi as PI, tau as TAU
+
     import bmesh
     import numpy as np
     from mathutils import Matrix, Vector
 
-    from .common import OPT, reset
+    from .common import OPT, Color, reset
     from .edits import bevel, copy, cut, dent, join, remesh, shade, simplify, smooth, warp
     from .finish import finish
     from .materials import KINDS, eye, flat, glow, material, paint, pbr, tint
@@ -31,7 +33,7 @@ if bpy is not None:
         'bevel', 'smooth', 'remesh', 'simplify', 'cut', 'dent', 'warp', 'shade', 'join', 'copy',
         'material', 'pbr', 'glow', 'flat', 'paint', 'tint', 'smoothstep',
         'part', 'empty', 'options', 'finish',
-        'bpy', 'bmesh', 'math', 'np', 'Vector', 'Matrix',
+        'bpy', 'bmesh', 'math', 'np', 'Vector', 'Matrix', 'Color', 'PI', 'TAU',
     ]
 else:
     from .plan import smoothstep

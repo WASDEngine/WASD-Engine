@@ -1,11 +1,11 @@
 /**
  * The 3D model tool for agents connected through WASD Engine's MCP server: the Session's own tool definition, which
- * needs no Session, with every file named by absolute path. The models are charged to the account WASD Engine is signed
- * in to, like the Session's own calls.
+ * needs no Session, with every file named by absolute path or from the agent's game project. The models are charged to
+ * the account WASD Engine is signed in to, like the Session's own calls.
  * @module @deepseek-ai/dsh-model-generation/src/mcp
  */
-import { isAbsolute } from 'node:path'
 import type { GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
+import { projectPaths, type PathArguments } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { ParameterTexts } from './call.ts'
 import { MODEL3D_ERROR, ModelGenerationError } from './errors.ts'
 import { modelToolDefinition, type ModelToolHost } from './tools.ts'
@@ -26,7 +26,10 @@ export const MCP_INSTRUCTIONS = 'model_generate turns an image of one object int
   + '4. Look at the model with asset_view, from the front and the back. If it is close, fix it in Blender rather than making it again.\n\n'
   + 'A failed model costs nothing. When the tool says that the service is not available, build the model in Blender and don\'t wait for it.'
 
-/** How the parameters that name files read to connected agents: absolute paths, which `prepare` checks. */
+/** The arguments that hold paths: the image, which the tool only reads, and the model to write. */
+const PATHS: PathArguments = { names: new Set(['image', 'path']), read: new Set(['image']) }
+
+/** How the parameters that name files read to connected agents: absolute paths, to which `prepare` completes others. */
 const MCP_TEXTS: ParameterTexts = {
   image: 'Absolute path of the PNG or WebP image of the object, such as <game project>/art/golem.png.',
   path: 'Absolute path of the .glb file to write, such as <game project>/models/golem.glb.',
@@ -43,14 +46,9 @@ export function modelMcpProvider(host: ModelToolHost): GameMcpProvider {
     name: definition.name,
     definition,
     readOnly: false,
-    prepare(args) {
-      const relative = (['image', 'path'] as const).find((name) => {
-        const value = args[name]
-        return typeof value === 'string' && !isAbsolute(value)
-      })
-      if (relative === undefined) return Promise.resolve({ args })
-      return Promise.reject(new ModelGenerationError(`${relative} must be an absolute path.`, MODEL3D_ERROR.refused))
-    },
+    prepare: (args, call) => new Promise((resolve) => {
+      resolve({ args: projectPaths(args, PATHS, call.projects, message => new ModelGenerationError(message, MODEL3D_ERROR.refused)) })
+    }),
   }
   return {
     id: 'model',

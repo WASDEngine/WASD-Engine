@@ -54,6 +54,7 @@ def _bevel(bm, edges, width, segments):
                         affect='EDGES', clamp_overlap=True)
 
 
+@common.lenient
 def box(name, size, at=(0, 0, 0), rot=(0, 0, 0), bevel=None, segments=1, mat=None):
     """A box of ``size`` (x, y, z) with every edge beveled by ``bevel`` meters in ``segments`` steps; the default is
     a chamfer of 6% of the smallest side, 2 to 12 mm, and 0 keeps the edges sharp."""
@@ -69,6 +70,7 @@ def box(name, size, at=(0, 0, 0), rot=(0, 0, 0), bevel=None, segments=1, mat=Non
     return common.new_object(name, bm, mat, at, rot, HARD, what='box')
 
 
+@common.lenient
 def cylinder(name, r, h, at=(0, 0, 0), rot=(0, 0, 0), r2=None, sides=16, bevel=0.0, mat=None):
     """A cylinder of radius ``r`` and height ``h`` along Z, centered on ``at``, with ``sides`` faces around; ``r2`` is
     the top radius (``r`` when None, 0 makes a cone) and ``bevel`` rounds the rims by that many meters."""
@@ -115,6 +117,7 @@ def _uv_sphere(bm, sides, rings):
     _bridge(bm, layers[-1], [top])
 
 
+@common.lenient
 def sphere(name, r, at=(0, 0, 0), rot=(0, 0, 0), sides=16, mat=None):
     """A sphere of radius ``r``, or an ellipsoid when ``r`` is (rx, ry, rz); ``sides`` around, half as many rings."""
     radii = common.radii3(r, 'sphere: r')
@@ -159,6 +162,7 @@ def _profile(profile, what):
     return out
 
 
+@common.lenient
 def lathe(name, profile, at=(0, 0, 0), rot=(0, 0, 0), sides=24, staves=0, mat=None):
     """``profile`` [(radius, z), ...] spun about Z in ``sides`` steps around (more with ``staves``); a radius of 0
     closes an end, going up the outside and down the inside makes a vessel with walls, and a profile that ends where
@@ -215,6 +219,7 @@ def _angles(sides, staves):
     return angles, depth
 
 
+@common.lenient
 def tube(name, points, radii, sides=8, closed=False, mat=None):
     """A round section of ``sides`` sides swept along ``points`` (x, y, z) in the model; ``radii`` is one number or one
     per point, and 0 at an end makes a tip, while another radius closes the end flat; ``closed`` joins the last point
@@ -260,6 +265,7 @@ def tube(name, points, radii, sides=8, closed=False, mat=None):
     return common.new_object(name, bm, mat, angle=ROUND)
 
 
+@common.lenient
 def extrude(name, outline, depth, at=(0, 0, 0), rot=(0, 0, 0), bevel=None, segments=1, mat=None):
     """``outline`` [(x, z), ...] in the XZ plane (either winding) given a thickness of ``depth`` along Y, centered on
     ``at`` along Y: a blade, a plate, a sign, a door; ``bevel`` rounds the edges sharper than 30 degrees by that many
@@ -292,16 +298,18 @@ def extrude(name, outline, depth, at=(0, 0, 0), rot=(0, 0, 0), bevel=None, segme
     return common.new_object(name, bm, mat, at, rot, HARD, what='extrude')
 
 
+@common.lenient
 def ball(at, r, hole=False, rot=None):
     """One element of ``blob``: a ball of radius ``r`` at ``at``, an ellipsoid when ``r`` is (rx, ry, rz) turned by
     ``rot`` degrees; ``hole=True`` carves instead of adding: a hollow about as deep as the ball reaches, but 1.5 ``r``
     in radius where it meets the surface and still two thirds of ``r`` deep at ``r`` from its center, so carve a socket
     or a mouth with a ball two thirds of its width."""
     radius = _positive(r, 'ball: r') if isinstance(r, (int, float)) else common.radii3(r, 'ball: r')
-    turn = None if rot is None else common.vector(rot, 3, 'ball: rot')
+    turn = None if rot is None else common.turn(rot, 'ball')
     return {'at': common.vector(at, 3, 'ball: at'), 'r': radius, 'hole': bool(hole), 'rot': turn}
 
 
+@common.lenient
 def limb(points, radii):
     """Balls along the polyline ``points`` with ``radii``, one radius per point or one for all, close enough to merge
     into a smooth limb, tail, or neck of that radius in ``blob``; a point given twice with two radii steps the radius
@@ -313,6 +321,7 @@ def limb(points, radii):
     return [ball(at, r) for at, r in limb_balls(pts, radii)]
 
 
+@common.lenient
 def blob(name, parts, res=0.02, mat=None):
     """One smooth mesh from balls and limbs that merge where they meet or nearly meet (two balls of radius r join across
     a gap of up to about a third of r): a lone ball of radius r keeps radius r, but where balls meet the surface swells
@@ -441,6 +450,7 @@ def _wall(bm, tones, stones, w, d, h, gap, bevel, recess, seed, tile, holes, mat
                    openings)
 
 
+@common.lenient
 def blocks(name, size, at=(0, 0, 0), rot=(0, 0, 0), rows=4, cols=3, gap=0.012, bevel=0.012, jitter=0.35, seed=0,
            tile=False, holes=(), sides=2, mat=None, mortar=None):
     """Coursed, beveled stones in running bond filling a box of ``size`` (w, d, h), with recessed mortar between them:
@@ -624,6 +634,7 @@ def _merge(bm, other):
 AXES = {'x': 0, 'y': 1, 'z': 2}
 
 
+@common.lenient
 def planks(name, size, n=4, at=(0, 0, 0), rot=(0, 0, 0), along='x', gap=0.006, bevel=0.004, seed=0, mat=None):
     """``n`` boards side by side with ``gap`` meters between them, filling a box of ``size`` (x, y, z): each board runs
     along the axis ``along``, the thinnest other side of the box is the boards' thickness, each board has its own tone
@@ -722,6 +733,7 @@ def _tipped(normal, toward, degrees):
     return (n * math.cos(angle) + t * math.sin(angle)).normalized()
 
 
+@common.lenient
 def scatter(name, on, piece, count, seed=0, scale=(0.7, 1.3), where=None, lean=0, toward=(0, 0, -1), mat=None):
     """Up to ``count`` copies of ``piece`` on the surface of ``on``, spread by area: build the piece upright (+Z up)
     anywhere; each copy stands on the surface by the piece's bottom center, sunk a little, turned to the surface,
@@ -782,6 +794,7 @@ TUFT_SIDES = 3
 """Sides of a tuft's spike: three keep a coat of a few hundred spikes within a creature's triangle budget."""
 
 
+@common.lenient
 def tufts(name, on, count, length, comb=(0, 1, -0.6), clump=4, where=None, seed=0, width=None, mat=None):
     """Fur, bristles, a mane, or grass: ``count`` tapered spikes about ``length`` meters long (0.75 to 1.2 times) grown
     from the surface of ``on`` in clumps of ``clump``, each curving over until its tip leans 60 to 75 degrees from the
@@ -858,6 +871,7 @@ def tufts(name, on, count, length, comb=(0, 1, -0.6), clump=4, where=None, seed=
     return ob
 
 
+@common.lenient
 def rock(name, size, at=(0, 0, 0), rot=(0, 0, 0), seed=0, mat=None):
     """A rough stone of ``size`` (x, y, z) meters, or one number across: a lumpy hull of jittered points, chipped
     into facets and dented, flatter underneath: fieldstones, rubble, a boulder, cobbles."""

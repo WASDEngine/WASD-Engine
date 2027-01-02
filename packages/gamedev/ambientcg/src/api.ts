@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-ambientcg/src/api
  */
 import { z } from 'zod'
-import { AssetLibraryClient } from '@deepseek-ai/dsh-game-mcp/kit'
+import { AssetLibraryClient, type AssetLibraryClientOptions } from '@deepseek-ai/dsh-game-mcp/kit'
 import { AMBIENTCG_ERRORS, AmbientCgError } from './errors.ts'
 import type { AmbientCgArchive, AmbientCgAsset, AmbientCgAssetKind, AmbientCgCategory, AmbientCgPage } from './types.ts'
 
@@ -67,6 +67,8 @@ export interface AmbientCgApiOptions {
   readonly catalogMaxAgeMs: number
   /** The fetch implementation. */
   readonly fetch: typeof fetch
+  /** Waits before a request goes out again that did not reach the library or that its server failed. */
+  readonly wait: AssetLibraryClientOptions['wait']
   /** Milliseconds since the epoch. */
   readonly now: () => number
 }
@@ -149,7 +151,8 @@ export class AmbientCgApi extends AssetLibraryClient {
   private categoryList: Cached<readonly AmbientCgCategory[]> | undefined
 
   /**
-   * @param options - the API's URL, the user agent, the cache lifetime, and the fetch implementation.
+   * @param options - the API's URL, the user agent, the cache lifetime, the fetch implementation, and the wait before a
+   * request goes out again.
    */
   constructor(private readonly options: AmbientCgApiOptions) {
     super({
@@ -158,6 +161,7 @@ export class AmbientCgApi extends AssetLibraryClient {
       domains: AMBIENTCG_DOMAINS,
       userAgent: options.userAgent,
       fetch: options.fetch,
+      wait: options.wait,
       downloads: 'the archive',
       errors: AMBIENTCG_ERRORS,
     })

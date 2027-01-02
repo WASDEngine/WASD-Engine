@@ -59,6 +59,7 @@ it('exports the library runtime and no plugin', () => {
     'sessionOf',
     'shippedRuntimeRoot',
     'signalProcessGroup',
+    'timeoutSecondsArgument',
     'unpackedFolder',
     'untilTurn',
     'withSetupNotes',

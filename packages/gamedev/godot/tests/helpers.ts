@@ -142,6 +142,7 @@ export function runSpec(fakeGodot: string, project: string, overrides: Partial<G
     hostPid: process.pid,
     importBeforeRun: false,
     importTimeoutMs: 10_000,
+    importSilenceMs: 10_000,
     startTimeoutMs: 10_000,
     requestTimeoutMs: 5000,
     busyTimeoutMs: 30_000,

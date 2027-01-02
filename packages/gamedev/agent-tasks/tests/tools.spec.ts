@@ -101,8 +101,8 @@ describe('a wrong call', () => {
     ['agent_send', { task: TITLE, message: ' ' }, 'message must say what WASD Engine\'s agent should do'],
     ['agent_send', { task: TITLE }, 'message'],
     ['agent_send', { message: MESSAGE }, 'task'],
-    ['agent_send', { task: 7, message: MESSAGE }, 'task'],
-    ['agent_wait', { project: 7, task: TITLE }, 'project'],
+    ['agent_send', { task: { title: TITLE }, message: MESSAGE }, 'task'],
+    ['agent_wait', { project: false, task: TITLE }, 'project'],
     ['agent_wait', { task: TITLE, seconds: 'long' }, 'seconds'],
     ['agent_stop', {}, 'task'],
   ] as const)('of %s with %j names the argument, and creates nothing', async (name, args, named) => {

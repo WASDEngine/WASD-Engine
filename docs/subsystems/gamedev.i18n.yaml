@@ -6,11 +6,11 @@
   en: 4bba5a8ea5d082e7
   zh: 88485a4cabafa697
 /game-tools/composition:
-  en: 3b196fed5ca1ebd9
-  zh: 732bda76f6729318
+  en: 26c1bfa9bf782a1f
+  zh: 87f637cdbb3527d1
 /game-tools/application-mcp-servers:
-  en: 7a3a22527ebb658e
-  zh: 4d95ef58cbc7d68a
+  en: 04614184c604a14e
+  zh: ea04eb5fa38456f4
 /game-tools/application-mcp-servers/worker-protocol:
   en: 7e8d2eaf0ee1a57d
   zh: 3213e0a2bb09f95c
@@ -27,11 +27,11 @@
   en: 684f65b649e91a22
   zh: 9fb068820458d0b6
 /game-tools/godot-runs/run-lifecycle:
-  en: f8b2db0b4e92692e
-  zh: 4ca78d4786e6cb16
+  en: 66ff6ff6e864da2d
+  zh: 0ed6655f26b02f22
 /game-tools/godot-runs/harness-protocol:
-  en: 06127fd34ffedeb5
-  zh: 33fc5da1a0426032
+  en: 47fd26755b53c014
+  zh: b2a398063821968d
 /game-tools/godot-runs/input-events:
   en: d741658d40764205
   zh: 975e89a36fd02b5f
@@ -39,8 +39,8 @@
   en: fd211237716715cc
   zh: acc89e8f78e96deb
 /game-tools/godot-runs/script-check:
-  en: b79fff5eadd29b29
-  zh: 3315350f812c5ebb
+  en: 03d9b077cc046a8a
+  zh: f55cd3a64b905a4c
 /game-tools/process-limits:
   en: 4c389414fbd6c70d
   zh: 85648ce666ac1523

@@ -234,8 +234,21 @@ describe('image_generate with prompt and path', () => {
   it('saves a single image below the folder that the call names', async () => {
     const current = await composed()
     const result = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png', folder: 'art/items' })
-    expect(text(result)).toContain(`to ${join('art', 'items', 'coin.png')} `)
+    expect(text(result)).toContain('to art/items/coin.png ')
     expect(await readdir(join(current.work, 'art', 'items'))).toEqual(['coin.png'])
+    const network = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png', folder: '//server/share' })
+    expect(text(network)).toContain('//server/share is a network path; pass a path on this computer.')
+  })
+
+  it('starts a res:// path from the Godot project in the working directory, beside a folder too', async () => {
+    const current = await composed()
+    const refused = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'res://ui/coin.png', folder: 'art' })
+    expect(text(refused)).toContain('WASD Engine cannot tell which folder res://ui/coin.png starts from. Pass its absolute path.')
+    await writeFile(join(current.work, 'project.godot'), '')
+    expect(text(await callTool(current, 'image_generate', { prompt: 'a coin', path: 'res://ui/coin.png', folder: 'art' }))).toContain('to res://ui/coin.png ')
+    const items = [{ path: 'res://ui/gem.png', prompt: 'a gem' }, { path: 'key.png', prompt: 'a key' }]
+    expect((await callTool(current, 'image_generate', { folder: 'res://art', items })).isError).toBe(false)
+    expect([await readdir(join(current.work, 'ui')), await readdir(join(current.work, 'art'))]).toEqual([['coin.png', 'gem.png'], ['key.png']])
   })
 
   it('asks the API for the size and type of the file it saves, for the models that make them, unless the image is to be cropped or scaled', async () => {
@@ -333,7 +346,7 @@ describe('image_generate with prompt and path', () => {
       [{ prompt: 'a coin', path: 'art/coin.png', width: 64, height: 8 }, 'height must be an integer from 16 to 4096.'],
       [{ prompt: 'a coin', path: 'art/coin.png', aspect_ratio: 'wide' }, 'aspect_ratio must be a shape, width to height, such as 16:9, not "wide".'],
       [{ items: [{ prompt: 'a coin', path: 'art/coin.png', aspect_ratio: '0:1' }] }, 'items[0].aspect_ratio must be a shape, width to height, such as 16:9, not "0:1".'],
-      [{ prompt: 'a coin' }, 'Pass items for a set, or prompt and path for a single image.'],
+      [{ prompt: 'a coin' }, 'Pass path, the file to write, with prompt.'],
     ]
     for (const [args, message] of cases) {
       const result = await callTool(current, 'image_generate', args)

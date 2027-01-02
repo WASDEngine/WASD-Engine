@@ -1,9 +1,9 @@
 /**
  * The sound effects of `elevenlabs_sound_effect` before and after their requests: what one call asks for, checked
  * whole and with every file held before anything is paid, and how a sound that arrives is finished. A call names a
- * set, `items` with an optional `folder` and `style`, or one sound, `prompt` and `path`. A length, loudness, or prompt
- * influence outside its range uses the nearest value in it, so that one number does not refuse a whole set, and the
- * WASD Engine API picks the length of a sound that comes without one. Each .wav is cut to its sound unless it loops or
+ * set, `items`, or one sound, `prompt` and `path`, either with an optional `folder` and `style`. A length, loudness, or
+ * prompt influence outside its range uses the nearest value in it, so that one number does not refuse a whole set, and
+ * the WASD Engine API picks the length of a sound that comes without one. Each .wav is cut to its sound unless it loops or
  * the call passes `trim: false`, set to a loudness by gain alone with its peaks kept at or under -1 dBFS, saved as
  * 16-bit PCM at the take's rate and channels, a loop with a sampler chunk that marks the whole sound as its loop, and
  * measured for its hits and, when it loops, its seam; an .mp3 is saved as it came.
@@ -15,7 +15,9 @@ import {
   countHits, decodeWav, encodeWav16, loopSeam, seamClicks, seamFrames, trimAndLevel, WavDecodeError, waveformColumns,
   type AudioSamples, type WaveformColumns,
 } from '@deepseek-ai/dsh-game-audio/audio'
-import { ATTACHED_IMAGE_SCHEMA, isNetworkPath, replaceableFile } from '@deepseek-ai/dsh-game-mcp/kit'
+import {
+  ATTACHED_IMAGE_SCHEMA, replaceableFile, setCallFile, setCallFileName, setCallRequest, startsItself, withoutEmpty,
+} from '@deepseek-ai/dsh-game-mcp/kit'
 import { ToolArgsError, type InferValue } from '@deepseek-ai/dsh-tools'
 import type { ElevenLabsAudioFormat } from './types.ts'
 
@@ -314,28 +316,27 @@ export function adjustedSettings(sounds: readonly PlannedSound[]): NonNullable<S
  * Check what one call asks for before anything is paid: its form, every sound's prompt and file type, its paths, and
  * that no two items name one file. A single sound is refused at its first problem, as the other tools
  * refuse; a set is refused with every problem found.
- * @param args - the call's arguments.
+ * @param given - the call's arguments, of which an empty text or list counts as not passed.
  * @param options - the call's limits and path resolver.
  * @returns the planned sounds, in item order.
  * @throws {SoundRefusal} naming what is wrong; or the resolver's Error for the path of a single sound.
  */
-export async function planSounds(args: SoundEffectArgs, options: PlanOptions): Promise<SoundPlan> {
-  const items = args.items
+export async function planSounds(given: SoundEffectArgs, options: PlanOptions): Promise<SoundPlan> {
+  const args = withoutEmpty<SoundEffectArgs>(given)
+  const request = setCallRequest<SoundItemArgs>(
+    args, 'sound', options.maxItems, message => new SoundRefusal([message], args.items !== undefined),
+  )
   const style = args.style?.trim() ?? ''
-  if (items === undefined || args.prompt !== undefined || args.path !== undefined) {
-    if (items !== undefined || args.prompt === undefined || args.path === undefined) {
-      throw new SoundRefusal(['Pass items for a set, or prompt, path, and duration_seconds for a single sound.'], false)
-    }
-    if (args.folder !== undefined) throw new SoundRefusal(['folder goes with items, not with prompt and path.'], false)
-    const item: SoundItemArgs = { ...args, path: args.path, prompt: args.prompt }
+  if (!('items' in request)) {
+    const item: SoundItemArgs = { ...args, prompt: request.prompt, path: setCallFileName(args.folder, request.path) }
     const prompt = styledPrompt(style, item.prompt.trim())
     const [problem] = soundProblems('', item, prompt, style !== '')
     if (problem !== undefined) throw new SoundRefusal([problem], false)
-    return { form: 'single', sounds: [plannedSound(item, resolve(await options.resolve(item.path)), prompt, args, options)] }
+    const folder = args.folder === undefined ? undefined : await options.resolve(args.folder)
+    const path = resolve(await setCallFile(folder, request.path, options.resolve))
+    return { form: 'single', sounds: [plannedSound(item, path, prompt, args, options)] }
   }
-  if (items.length < 1 || items.length > options.maxItems) {
-    throw new SoundRefusal([`items must hold 1 to ${options.maxItems} sounds; it holds ${items.length}.`], true)
-  }
+  const { items } = request
   const problems: string[] = []
   let folder: string | undefined
   if (args.folder !== undefined) {
@@ -352,12 +353,10 @@ export async function planSounds(args: SoundEffectArgs, options: PlanOptions): P
     const prompt = styledPrompt(style, item.prompt.trim())
     const own = soundProblems(about, item, prompt, style !== '')
     let path: string | undefined
-    if (folder !== undefined && !isNetworkPath(item.path)) {
-      path = resolve(folder, item.path)
-    } else if (args.folder === undefined || isNetworkPath(item.path)) {
-      // Without a folder, or for a path that a folder cannot hold; an unusable folder is refused once above.
+    // An unusable folder is refused once above, not again for each path in it.
+    if (folder !== undefined || args.folder === undefined || startsItself(item.path)) {
       try {
-        path = resolve(await options.resolve(item.path))
+        path = resolve(await setCallFile(folder, item.path, options.resolve))
       } catch (error) {
         own.push(error instanceof Error ? error.message : String(error))
       }

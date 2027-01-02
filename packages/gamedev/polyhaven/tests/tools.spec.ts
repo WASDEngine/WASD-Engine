@@ -6,7 +6,8 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { afterEach, describe, expect, it } from 'vitest'
+import { nodeDownloadHost } from '@deepseek-ai/dsh-game-mcp/kit'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import * as PolyHaven from '../src/index.ts'
 import { callTool, compose, failure, text, type Composition } from './composition.ts'
 import { fileBytes, PREVIEW } from './fixtures.ts'
@@ -85,6 +86,8 @@ describe('polyhaven_search', () => {
   })
 
   it('ranks by keywords itself when Poly Haven cannot rank the query', async () => {
+    const wait = vi.spyOn(nodeDownloadHost, 'wait').mockResolvedValue()
+    onTestFinished(() => { wait.mockRestore() })
     const current = await composed()
     current.fake.searchStatus = 503
     const result = await callTool(current, 'polyhaven_search', { query: 'golden sunset' })
@@ -179,6 +182,16 @@ describe('polyhaven_download', () => {
     const sky = await callTool(current, 'polyhaven_download', { id: 'kiara_8_sunset', directory: join(current.work, 'sky') })
     expect(await files(join(current.work, 'sky'))).toEqual(['kiara_8_sunset_1k.hdr'])
     expect(text(sky)).toContain('PanoramaSkyMaterial')
+  })
+
+  it('takes the id and the folder under other names that can mean only them, and says which arguments a call without an id holds', async () => {
+    const current = await composed()
+    const found = await callTool(current, 'polyhaven_search', { query: '', limit: 1 })
+    const [first] = (found.isError ? [] : (found.value as { assets: Array<{ id: string }> }).assets)
+    const id = String(first?.id)
+    expect(await callTool(current, 'polyhaven_asset', { slug: id })).toMatchObject({ isError: false, value: { id } })
+    expect(await callTool(current, 'polyhaven_download', { name: id, destination: 'art' })).toMatchObject({ isError: false, value: { directory: join(current.work, 'art') } })
+    expect(text(await callTool(current, 'polyhaven_asset', { model: id }))).toContain('missing required property "id". polyhaven_asset has no argument model.')
   })
 
   it('refuses a download over the size limit, and writes nothing when a file arrives damaged', async () => {

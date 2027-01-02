@@ -37,6 +37,15 @@ export type Model3dErrorCode = (typeof MODEL3D_ERROR)[keyof typeof MODEL3D_ERROR
 export class ModelGenerationError extends HarnessError {}
 
 /**
+ * The refusal of a call before anything is sent.
+ * @param message - what is wrong with the call and what to pass instead.
+ * @returns the error, with code `MODEL3D_REFUSED`.
+ */
+export function refusal(message: string): ModelGenerationError {
+  return new ModelGenerationError(message, MODEL3D_ERROR.refused)
+}
+
+/**
  * A failure as the tool reports it: a `HarnessError` as it is, anything else as a {@link ModelGenerationError} with its
  * message, the code given, and the failure as its cause.
  * @param error - the failure.

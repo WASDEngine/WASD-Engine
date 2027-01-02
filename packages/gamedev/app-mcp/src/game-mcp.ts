@@ -6,27 +6,26 @@
  * folder, runs in the connected agent's Session of that project, created on first use, and so in that Session's own
  * worker; with `session` too, a name, in the agent's Session of that name there, and agents that work at the same time
  * pass different names. The provider's guide, which `search_game_tools` returns, says so. A relative path in a call
- * starts from that folder, or, in a call without it, from the project folder that the agent's calls of any game tool
- * named, as long as it is certain which. The tools whose makers the plugin asks for (`makers.ts`) take a third, `model`,
- * the name of the AI model the agent is, which the server never receives; each of their calls is reported to the plugin
- * as its execution starts.
+ * starts from that folder, or, in a call without it, from the game project that holds the absolute paths it writes, or
+ * that the agent's calls of any game tool named, as long as it is certain which. The tools whose makers the plugin asks
+ * for (`makers.ts`) take a third, `model`, the name of the AI model the agent is, which the server never receives; each
+ * of their calls is reported to the plugin as its execution starts.
  *
  * @module
  */
 
-import { existsSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { GameMcpCall, GameMcpContent, GameMcpPreparedCall, GameMcpProviderStatus, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
 import type {} from '@deepseek-ai/dsh-game-mcp'
+import { absolutePaths, projectFolder, unresolvedPathsText, type PathArguments } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { McpManagedServerStatus } from '@deepseek-ai/dsh-mcp-manager'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { INVALID_ARGS } from './failure-code.ts'
 import type { AppToolMaker, AppToolMakers } from './makers.ts'
-import { absolutePaths, unresolvedPathsText } from './path-arguments.ts'
 import type { AppToolsReady } from './ready.ts'
 import type { JsonObject } from './types.ts'
 
@@ -43,6 +42,17 @@ export interface AppGameMcpIdentity {
    * instructions, or those followed by text for connected agents only, such as Blender's `wasd_model` reference.
    */
   readonly instructions: string
+}
+
+/** Which arguments of an app's tools hold a file path or a list of them, which a connected agent may give relative. */
+export interface AppPathArguments {
+  /** Their names, for all tools, at any depth. */
+  readonly pathArguments?: readonly string[]
+  /**
+   * By the tool's name, those of them whose files the tool only reads. They may be another game project's, so they do not
+   * tell where the relative paths of a call start.
+   */
+  readonly readPathArguments?: Readonly<Record<string, readonly string[]>>
 }
 
 function isRecord(value: JsonValue | undefined): value is { [key: string]: JsonValue } {
@@ -173,41 +183,22 @@ function offeredSchema(definition: ToolDefinition, identity: Pick<AppGameMcpIden
   return { ...schema, properties: { ...properties, ...sessionParameters(identity), ...namesModel ? { model: MODEL_PARAMETER } : {} } }
 }
 
-/** What the calls of one app's offered tools share. */
-interface CallScope {
-  /** Names of the arguments that hold a file path or a list of them, at any depth. */
-  readonly paths: ReadonlySet<string>
-  /** Each agent's most recent project under its id, and for each Session name under {@link projectKey}. */
-  readonly projects: Map<string, string>
-}
-
-/**
- * The folder that the relative paths of a call without a project start from: the only project folder that the agent's
- * calls named or, among several, the only one that holds a file or folder of these paths. Another folder may be the one
- * that the agent means, so none is guessed.
- * @param args - the server's arguments.
- * @param names - names of the arguments that hold paths.
- * @param folders - the project folders that the agent's calls named.
- * @returns the folder, or undefined when it is not certain.
- */
-function certainFolder(args: JsonObject, names: ReadonlySet<string>, folders: readonly string[]): string | undefined {
-  if (folders.length < 2) return folders[0]
-  const [folder, ...others] = folders.filter(candidate => absolutePaths(args, names, candidate).completed.some(path => existsSync(path)))
-  return others.length === 0 ? folder : undefined
-}
-
 /**
  * Choose the Session that one call runs in, make its paths absolute, and remove `session` and `project` from its
  * arguments.
  * @param args - the agent's arguments.
  * @param call - the calling agent, its game projects, and the Session operations.
- * @param scope - the path arguments, and the projects of earlier calls, to which a call that names one adds it.
+ * @param paths - the tool's arguments that hold paths.
+ * @param projects - each agent's most recent project under its id, and for each Session name under {@link projectKey},
+ *   which the calls of one app's tools share; a call that names a project adds it.
  * @returns the server's arguments, and the Agent of the Session for a call with `project` or `session`.
  * @throws Error that tells the agent what to pass, for a `session` or `project` that is not a string, a relative
  *   `project`, a `session` whose project is unknown, or a relative path that starts from no certain folder; the errors
  *   of `call.session`.
  */
-async function prepareCall(args: JsonObject, call: GameMcpCall, { paths, projects }: CallScope): Promise<GameMcpPreparedCall> {
+async function prepareCall(
+  args: JsonObject, call: GameMcpCall, paths: PathArguments, projects: Map<string, string>,
+): Promise<GameMcpPreparedCall> {
   const { session, project, ...rest } = args
   if (session !== undefined && typeof session !== 'string') throw new Error('session must be a string.')
   if (project !== undefined && typeof project !== 'string') throw new Error('project must be a string.')
@@ -217,14 +208,14 @@ async function prepareCall(args: JsonObject, call: GameMcpCall, { paths, project
     const key = session === undefined ? undefined : projectKey(call.client.id, session)
     // A name's first call without project uses the agent's most recent project under any name.
     if (key !== undefined) folder ??= projects.get(key)
-    folder ??= projects.get(call.client.id) ?? certainFolder(rest, paths, call.projects)
+    folder ??= projects.get(call.client.id) ?? projectFolder(rest, paths, call.projects)
     if (folder === undefined) throw new Error('Pass project, the absolute path of the game project folder, with your first call that names a session.')
     if (!isAbsolute(folder)) throw new Error(`project must be an absolute path, got ${JSON.stringify(folder)}.`)
     agent = await call.session(folder, session)
     if (key !== undefined) projects.set(key, folder)
     projects.set(call.client.id, folder)
   }
-  const absolute = absolutePaths(rest, paths, folder ?? certainFolder(rest, paths, call.projects))
+  const absolute = absolutePaths(rest, paths, folder ?? projectFolder(rest, paths, call.projects))
   if (absolute.unresolved.length > 0) {
     const instead = project === undefined ? ', or pass project, the absolute path of the game project folder' : ''
     throw new HarnessError(unresolvedPathsText(absolute.unresolved, instead), INVALID_ARGS)
@@ -289,16 +280,17 @@ function reportingDefinition(
  * @param ctx - plugin context that injects `mcpManager`.
  * @param serverName - the server's MCP manager name.
  * @param identity - provider id, display name, description, and instructions.
- * @param calls - what each call waits for, the tools whose makers the plugin asks for, and the names of the arguments
- *   that hold paths, at any depth, which a call may give relative; absent, none of them.
+ * @param calls - what each call waits for, the tools whose makers the plugin asks for, and the arguments that hold paths,
+ *   which a call may give relative; absent, none of them.
  */
 export function offerAppTools(
   ctx: Context, serverName: string, identity: AppGameMcpIdentity,
-  calls: { readonly makers?: AppToolMakers; readonly ready?: AppToolsReady; readonly pathArguments?: readonly string[] } = {},
+  calls: AppPathArguments & { readonly makers?: AppToolMakers; readonly ready?: AppToolsReady } = {},
 ): void {
   const { makers, ready } = calls
   const prefix = `mcp__${serverName}__`
-  const scope: CallScope = { paths: new Set(calls.pathArguments), projects: new Map() }
+  const names = new Set(calls.pathArguments)
+  const projects = new Map<string, string>()
   // The maker of each call that prepare prepared and whose execution has not started, under its arguments.
   const prepared = new WeakMap<object, AppToolMaker>()
   ctx.inject(['gameMcp', 'tools'], (inner) => {
@@ -307,15 +299,16 @@ export function offerAppTools(
       .map((definition) => {
         const tool = definition.name.slice(prefix.length)
         const asking = makers?.tools.includes(tool) === true ? makers : undefined
+        const paths: PathArguments = { names, read: new Set(calls.readPathArguments?.[tool]) }
         return {
           name: `${identity.id}_${tool}`,
           definition: asking === undefined ? definition : reportingDefinition(definition, tool, asking, prepared),
           inputSchema: offeredSchema(definition, identity, asking !== undefined),
           prepare: async (args, call) => {
             await ready?.(call.signal)
-            if (asking === undefined) return await prepareCall(args, call, scope)
+            if (asking === undefined) return await prepareCall(args, call, paths, projects)
             const { rest, model } = takeModel(args)
-            const made = await prepareCall(rest, call, scope)
+            const made = await prepareCall(rest, call, paths, projects)
             prepared.set(made.args, { model, agent: call.client.title })
             return model === '' ? made : { ...made, model }
           },

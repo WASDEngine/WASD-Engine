@@ -39,6 +39,15 @@ export type ImageErrorCode = (typeof IMAGE_ERROR)[keyof typeof IMAGE_ERROR]
 export class ImageGenerationError extends HarnessError {}
 
 /**
+ * The refusal of a call before any image is paid for.
+ * @param message - what is wrong with the call and what to pass instead.
+ * @returns the error, with code `IMAGE_REFUSED`.
+ */
+export function refusal(message: string): ImageGenerationError {
+  return new ImageGenerationError(message, IMAGE_ERROR.refused)
+}
+
+/**
  * The code a failure carries: a `HarnessError`'s own, else the code given.
  * @param error - the failure.
  * @param code - the code of a failure without one.

@@ -11,6 +11,15 @@ describe('parseEngineArgs', () => {
     expect(parseEngineArgs([])).toEqual([])
   })
 
+  it('takes an option and its value in one item, and leaves out the flags that a run implies', () => {
+    expect(parseEngineArgs(['--headless', '--fixed-fps 30', ' --time-scale  2 --verbose ', '-w', '--windowed'])).toEqual([
+      '--fixed-fps', '30', '--time-scale', '2', '--verbose',
+    ])
+    expect(() => parseEngineArgs(['--headless', '--path /other'])).toThrow(/^engine_args: "--path" is not an option a run passes; /u)
+    expect(() => parseEngineArgs(['--fullscreen'])).toThrow(/^engine_args: "--fullscreen" is not an option a run passes; /u)
+    expect(() => parseEngineArgs(['--fixed-fps', '--headless'])).toThrow(new GodotInputError('engine_args: --fixed-fps takes an integer from 1 to 1000, got "--headless".'))
+  })
+
   it('refuses options outside the list, repeated options, flags with values, and missing or invalid values', () => {
     expect(() => parseEngineArgs(['--write-movie', 'out.avi'])).toThrow(/^engine_args: "--write-movie" is not an option a run passes; these are: --fixed-fps, --max-fps, /u)
     expect(() => parseEngineArgs(['--script', 'x.gd'])).toThrow(GodotInputError)

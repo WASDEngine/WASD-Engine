@@ -14,13 +14,14 @@ from mathutils import Vector
 
 from . import common
 from .common import OPT, TINTS, TONE
-from .plan import luminance, number, pbr_files, smoothstep, srgb_hex, unit
+from .plan import luminance, number, parse_color, pbr_files, smoothstep, srgb_hex, unit
 
 KINDS = ('plain', 'stone', 'brick', 'mortar', 'wood', 'bark', 'iron', 'steel', 'brass', 'gold', 'leather', 'cloth',
          'bone', 'fur', 'skin', 'meat', 'gel', 'clay', 'plaster', 'plastic', 'rubber', 'painted_metal', 'rust')
 """The kinds of ``material``."""
 
-OTHER_NAMES = {'metal': 'steel', 'fabric': 'cloth'}
+OTHER_NAMES = {'metal': 'steel', 'fabric': 'cloth', 'rock': 'stone', 'stone_blocks': 'stone', 'bricks': 'brick',
+               'flesh': 'meat', 'organ': 'meat', 'polymer': 'plastic'}
 """Names that ``material`` also takes for one of its kinds."""
 
 GLOW_KINDS = ('embers', 'flat')
@@ -621,8 +622,9 @@ def with_axis(m, axis):
     return turned
 
 
+@common.lenient
 def material(kind='plain', color=None, color2=None, scale=1.0, wear=0.3, dirt=0.5, rough=None, bump=1.0, axis='z',
-             name=None):
+             name=None, metal=None):
     """A source material that the finishing step bakes into the model's atlas. ``kind`` picks a preset; ``color`` is its
     middle tone, or with ``color2`` its dark and light tones, in linear RGB from 0 to 1 or as an sRGB '#rrggbb', as a
     color picker gives it. The finishing step brightens the preset's pattern toward the middle tone (with ``color2``,
@@ -637,8 +639,12 @@ def material(kind='plain', color=None, color2=None, scale=1.0, wear=0.3, dirt=0.
     courses about 7 cm high of bricks 10 to 25 cm long with their mortar; 'skin' is a hide of raised cells about 1 cm
     across, as on a snout or a lizard; 'clay' is dried clay, cracked in places into plates about 14 cm across (5 cm at
     ``scale`` 3); 'painted_metal' is paint that ``wear`` chips down to rust-rimmed steel, first at the edges, and whose
-    creases ``dirt`` rusts; 'metal' is steel and 'fabric' is cloth. A material that no face has is left out."""
-    kind = OTHER_NAMES.get(kind, kind)
+    creases ``dirt`` rusts; 'metal' is steel, 'rock' stone, and 'fabric' cloth. ``metal`` from 0 to 1 replaces the
+    metalness of the kind, and above 0.5 its wear and dirt are those of metals. A material that no face has is left
+    out."""
+    if isinstance(kind, str):
+        kind = kind.strip().lower().replace(' ', '_').replace('-', '_')
+        kind = OTHER_NAMES.get(kind, kind)
     if kind not in PRESETS:
         raise ValueError(f'material: unknown kind {kind!r}. Kinds: {", ".join(KINDS)}. For another surface, take plain with '
                          'its color and rough, or flat() with an alpha for glass.')
@@ -655,21 +661,22 @@ def material(kind='plain', color=None, color2=None, scale=1.0, wear=0.3, dirt=0.
     d = PRESETS[kind]
     c1, c2 = _tones(kind, color, color2)
     r0 = d['rough'] if rough is None else float(rough)
-    metallic = d['metal'] > 0
+    m0 = d['metal'] if metal is None else unit(metal, 'material: metal')
+    metallic = m0 > 0.5
     n = Nodes(name or kind.capitalize(), auto=name is None)
     n.m['wasd_kind'] = kind
     n.m['wasd_asked'] = json.dumps([srgb_hex(c) for c in ((c1, c2) if color2 is not None or color is None else
                                                          (_color(color, 'material: color'),))])
     _remember(n.m, 'material', dict(kind=kind, color=_plain(color), color2=_plain(color2), scale=scale, wear=wear,
-                                     dirt=dirt, rough=rough, bump=bump, axis=axis, name=name))
+                                     dirt=dirt, rough=rough, bump=bump, axis=axis, name=name, metal=metal))
     s = float(scale)
     tone = n.tone
     big = n.noise(1.3 * s, 4, 0.55)
     mid = n.noise(5.5 * s, 3, 0.55)
     fine = n.noise(38 * s, 3, 0.62)
-    rgh, met = r0, float(d['metal'])
+    rgh, met = r0, m0
     bump_distance = 0.003 / s
-    photo = _photo(n, kind, c1, c2, axis, s, r0, float(d['metal'])) if kind in PHOTOS else None
+    photo = _photo(n, kind, c1, c2, axis, s, r0, m0) if kind in PHOTOS else None
     normal = None
     if photo is not None:
         col, rgh, met, normal = photo
@@ -880,6 +887,15 @@ def material(kind='plain', color=None, color2=None, scale=1.0, wear=0.3, dirt=0.
     return n.finish(col, rgh, met, height, float(bump), bump_distance, normal)
 
 
+def _another(_, *args, **kwargs):
+    """``material`` for a script that gave its name away, as ``material = material('wood')`` does: calling that material
+    makes the next one."""
+    return material(*args, **kwargs)
+
+
+bpy.types.Material.__call__ = _another
+
+
 def _plain(color):
     """A color argument as JSON keeps it: a hex string, or a list of numbers."""
     if color is None or isinstance(color, str):
@@ -898,12 +914,16 @@ def _tile_scale(scale):
     return out
 
 
+TINT_MOST = 4.0
+"""The most that each channel of pbr()'s tint may multiply the color by."""
+
+
 def pbr(folder, scale=1.0, tint=None, wear=0.3, dirt=0.5, axis=None, name=None):
     """A source material from a downloaded Poly Haven or ambientCG texture set in ``folder``: the color, roughness,
     metalness, and normal maps found by file name, projected from three sides with one repeat every ``scale``
     meters (an image whose grain runs across it follows ``axis`` when given), under the ``wear`` and ``dirt`` layers
-    of material(); ``tint`` multiplies the color, and ``name`` keeps the material under that name in the .glb, as
-    material()'s does."""
+    of material(); ``tint`` multiplies the color, by up to 4, so that a channel above 1 brightens it, and ``name`` keeps
+    the material under that name in the .glb, as material()'s does."""
     if not isinstance(folder, str) or not os.path.isdir(folder):
         raise ValueError(f'pbr: {folder} is not a folder')
     names = sorted(os.listdir(folder))
@@ -924,8 +944,9 @@ def pbr(folder, scale=1.0, tint=None, wear=0.3, dirt=0.5, axis=None, name=None):
     planes = n.planes(None if axis is None else AXES.index(axis), 'u' if axis is not None else None)
     col, _ = n.triplanar(path['color'], False, repeat, planes)
     if tint is not None:
-        col = n.mix(1.0, col, _color(tint, 'pbr: tint'), 'MULTIPLY')
-        n.m['wasd_asked'] = json.dumps([srgb_hex(_color(tint, 'pbr: tint'))])
+        factors = parse_color(tint, 'pbr: tint', TINT_MOST)
+        col = n.mix(1.0, col, factors, 'MULTIPLY')
+        n.m['wasd_asked'] = json.dumps([srgb_hex(factors)])
     if 'arm' in path:
         arm, _ = n.triplanar(path['arm'], True, repeat, planes)
         split = n.n('ShaderNodeSeparateColor')
@@ -1002,6 +1023,7 @@ def glow(kind='embers', color=(1.0, 0.33, 0.06), strength=5.0, scale=1.0, name=N
     return n.m
 
 
+@common.lenient
 def flat(color, rough=0.5, metal=0.0, alpha=1.0, name='Flat'):
     """One constant ``color`` that the model keeps without a texture, as its own material named ``name`` (with .001
     added for each further flat of that name in other settings), with the roughness ``rough`` and the metalness
@@ -1088,6 +1110,7 @@ def copy_tints(old_shapes, new_shapes, matrix):
         TINTS.append(dict(entry, shapes=mapped, matrix=np.asarray(entry['matrix']) @ np.asarray(matrix)))
 
 
+@common.lenient
 def eye(name, at, r, look=(0, -1, 0), color=(1.0, 0.6, 0.1), strength=4.0, mat_name='GlowEyes'):
     """A glowing eyeball of radius ``r`` at ``at`` whose pupil faces ``look``, glowing ``color`` at ``strength`` as
     glow() does; every eye of one color and strength shares one glow material named ``mat_name``, which the .glb keeps

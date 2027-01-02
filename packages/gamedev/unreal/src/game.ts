@@ -135,9 +135,10 @@ export async function runGamePython(run: GodotRun, code: string, timeoutMs: numb
  * Run a console command in the game.
  * @param run - the game.
  * @param command - the command, such as `stat unit`.
+ * @param timeoutMs - the deadline.
  * @param signal - cancellation of the wait.
  * @returns what the command printed, and why it was refused.
  */
-export async function runConsole(run: GodotRun, command: string, signal: AbortSignal): Promise<CodeReply> {
-  return CodeReply.parse((await run.evaluate(command, undefined, signal)).value)
+export async function runConsole(run: GodotRun, command: string, timeoutMs: number, signal: AbortSignal): Promise<CodeReply> {
+  return CodeReply.parse((await run.evaluate(command, undefined, timeoutMs, signal)).value)
 }

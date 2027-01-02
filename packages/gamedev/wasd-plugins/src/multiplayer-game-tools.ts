@@ -9,7 +9,7 @@ import { linkedGame } from './game-link.ts'
 import { formatPrice, MultiplayerError, type ServerPlans, type ServerSize } from './multiplayer-api.ts'
 import {
   BOOLEAN, coveringServersLine, estimatesJson, FOR_USER, INTEGER, isFile, json, JSON_VALUE, MAX_LOBBY_PLAYERS, MAX_SERVER_PLAYERS, modes,
-  readPlans, releasedGameOf, sizeLine, SLEEP_FALLBACK, STRING, TEST_TIMEOUT_MS, text,
+  readPlans, releasedGameOf, sizeLine, SLEEP_FALLBACK, STRING, text,
 } from './multiplayer-parts.ts'
 import {
   ADDON_DIR, hasMultiplayerAddon, installMultiplayerAddon, keptVoiceNote, MULTIPLAYER_MODES, pluginVersion,
@@ -343,7 +343,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       seconds: { type: 'integer', description: 'How long the host or server runs, 10 to 120 seconds. Default: 30.' },
       mode: { type: 'string', enum: MULTIPLAYER_MODES, description: 'Mode to test. Default: the mode the project is set up for.' },
     },
-    timeoutMs: TEST_TIMEOUT_MS,
+    timeoutMs: host.testTimeoutMs,
     output: {
       schema: {
         type: 'object',

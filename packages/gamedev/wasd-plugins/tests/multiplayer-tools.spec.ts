@@ -64,6 +64,7 @@ function toolHost(site: Site, projectDir: string, options: HostOptions = {}) {
       runs.push(request)
       return Promise.resolve(options.instances?.(request) ?? { projectDir, instances: [], importIssues: [] })
     },
+    testTimeoutMs: 1_234_000,
     addonSource: ADDON,
     ...options.nativeExtensions === undefined ? {} : { nativeExtensions: options.nativeExtensions },
   }
@@ -428,6 +429,11 @@ describe('wasd_multiplayer_setup', () => {
 })
 
 describe('wasd_multiplayer_test', () => {
+  it('has the time that the Host gives a test, whose project may be imported first', () => {
+    const definitions = multiplayerToolDefinitions(toolHost(multiplayerSite(), '/never-read').host, appSurface().surface)
+    expect(tool(definitions, 'wasd_multiplayer_test').timeoutMs).toBe(1_234_000)
+  })
+
   it('runs the server and clients headless with signed tickets, saves the measurement, and fits the sizes to it', async () => {
     const site = multiplayerSite()
     const dir = await multiplayerProject({ config: '[wasd]\nmode="dedicated"\n', addon: true })

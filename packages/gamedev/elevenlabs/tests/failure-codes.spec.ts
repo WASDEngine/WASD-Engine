@@ -69,13 +69,13 @@ describe('a refusal before any request', () => {
     }, new Set(AUDIO_SWITCHES))
     const tools = new Map(provider.tools().map(tool => [tool.name, tool]))
     const refusals: Array<[string, JsonObject, string]> = [
-      ['elevenlabs_speech', { ...SPEECH }, 'path must be an absolute path.'],
-      ['elevenlabs_sound_effect', { items: PAIR }, 'items[0].path must be an absolute path, or pass folder.'],
+      ['elevenlabs_speech', { ...SPEECH }, 'WASD Engine cannot tell which folder path starts from. Pass its absolute path.'],
+      ['elevenlabs_sound_effect', { items: PAIR }, 'WASD Engine cannot tell which folder items[0].path and items[1].path start from. Pass absolute paths.'],
       ['elevenlabs_clone_voice', { name: 'Rhea', samples: ['/rhea.wav'] }, 'Pass consent: true only after your user confirmed the consent statement; nothing was cloned.'],
-      ['elevenlabs_clone_voice', { name: 'Rhea', samples: ['rhea.wav'], consent: true }, 'samples must be absolute paths.'],
+      ['elevenlabs_clone_voice', { name: 'Rhea', samples: ['rhea.wav'], consent: true }, 'WASD Engine cannot tell which folder samples[0] starts from. Pass its absolute path.'],
     ]
     for (const [name, args, message] of refusals) {
-      await expect(tools.get(name)?.prepare?.(args, {} as never), name).rejects.toMatchObject({ code: 'ELEVENLABS_ARGUMENT', message })
+      await expect(tools.get(name)?.prepare?.(args, { projects: [] as readonly string[] } as never), name).rejects.toMatchObject({ code: 'ELEVENLABS_ARGUMENT', message })
     }
   })
 })

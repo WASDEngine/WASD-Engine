@@ -86,10 +86,63 @@ const PRESS_KINDS: ReadonlySet<unknown> = new Set(['key', 'mouse_button', 'actio
 /** The kind of an event that gives none, by a field that only this kind has. */
 const KIND_BY_FIELD = { key: 'key', keycode: 'key', text: 'text', action: 'action', axis: 'joy_axis' } as const
 
+/** What calls name the seconds of a wait besides `wait`. */
+const WAIT_NAMES = ['seconds', 'duration', 'duration_seconds', 'time'] as const
+
+/** The names among them that leave the unit open, which other tools read as milliseconds. */
+const UNITLESS_NAMES: ReadonlySet<string> = new Set(['duration', 'time'])
+
+/** The longest wait by such a name that counts as seconds: a longer one, such as 16 or 500, more likely gives milliseconds. */
+const UNITLESS_SECONDS = 10
+
+/**
+ * What another name of a kind says: the kind, and fields that the event may then leave out.
+ */
+type NamedKind = readonly [kind: string, fields?: { readonly button?: string; readonly pressed?: boolean }]
+
+/**
+ * The kinds of events by their other names, without what sets words apart: Godot's input event classes, and the actions
+ * of browser tools, some of which also say whether a key or button goes down or up.
+ */
+const KIND_NAMES: ReadonlyMap<string, NamedKind> = new Map<string, NamedKind>([
+  ['mousebutton', ['mouse_button']],
+  ['mousemotion', ['mouse_motion']],
+  ['mousemove', ['mouse_motion']],
+  ['click', ['mouse_button', { button: 'left' }]],
+  ['mouseclick', ['mouse_button', { button: 'left' }]],
+  ['leftclick', ['mouse_button', { button: 'left' }]],
+  ['rightclick', ['mouse_button', { button: 'right' }]],
+  ['mousedown', ['mouse_button', { button: 'left', pressed: true }]],
+  ['mouseup', ['mouse_button', { button: 'left', pressed: false }]],
+  ['keypress', ['key']],
+  ['keydown', ['key', { pressed: true }]],
+  ['keyup', ['key', { pressed: false }]],
+  ['type', ['text']],
+  ['actionpress', ['action', { pressed: true }]],
+  ['actionrelease', ['action', { pressed: false }]],
+  ['joybutton', ['joy_button']],
+  ['joypadbutton', ['joy_button']],
+  ['gamepadbutton', ['joy_button']],
+  ['joyaxis', ['joy_axis']],
+  ['joypadmotion', ['joy_axis']],
+  ['gamepadaxis', ['joy_axis']],
+  ['sleep', ['wait']],
+])
+
+/**
+ * The kind that a name means.
+ * @param name - the kind as the call names it, such as `InputEventMouseButton` or `key_down`.
+ * @returns the kind, and what its name says of the event's fields; an unknown name as it is, for the validation to refuse.
+ */
+function namedKind(name: string): NamedKind {
+  const words = name.toLowerCase().replaceAll(/[\s_-]+/gu, '').replace(/^inputevent/u, '')
+  return KIND_NAMES.get(words) ?? [words]
+}
+
 /**
  * The kind that the fields of an event without `kind` name.
  * @param event - the event.
- * @returns the kind, or undefined when the fields name none, as a wait's do, or belong to several kinds.
+ * @returns the kind, `wait` for a number of seconds alone, or undefined when the fields name none or belong to several kinds.
  */
 function kindOf(event: Readonly<Record<string, unknown>>): string | undefined {
   const kinds = new Set<string>(Object.entries(KIND_BY_FIELD).flatMap(([field, kind]) => event[field] === undefined ? [] : [kind]))
@@ -97,34 +150,67 @@ function kindOf(event: Readonly<Record<string, unknown>>): string | undefined {
   // A button's number without a position may be the mouse's or a joypad's.
   if (typeof event.button === 'string' || (event.button !== undefined && moved)) kinds.add('mouse_button')
   if (kinds.size === 0 && moved) return 'mouse_motion'
+  if (kinds.size === 0 && Object.keys(event).length === 1 && WAIT_NAMES.some(name => event[name] !== undefined)) return 'wait'
   return kinds.size === 1 ? [...kinds][0] : undefined
 }
 
 /** The fields of an event by what other tools and Godot call them. */
-const OTHER_FIELDS: ReadonlyMap<string, string> = new Map([['type', 'kind'], ['button_index', 'button']])
+const OTHER_FIELDS: ReadonlyMap<string, string> = new Map([
+  ['type', 'kind'], ['event', 'kind'], ['button_index', 'button'], ['physical_keycode', 'keycode'], ['double_click', 'double'],
+  ['axis_value', 'value'],
+])
+
+/** Godot's fields for what an event has in two: the position and the relative motion of the mouse. */
+const PAIRS: ReadonlyMap<string, readonly [string, string]> = new Map([['position', ['x', 'y']], ['relative', ['dx', 'dy']]])
+
+const Pair = z.union([
+  z.tuple([coordinate, coordinate]), z.strictObject({ x: coordinate, y: coordinate }).transform(({ x, y }): [number, number] => [x, y]),
+])
+
+/**
+ * A wait in the schema's words: without a kind, and with its seconds as `wait`, also when the call gives none.
+ * @param event - the event as the call gives it.
+ * @param index - the event's place in the call, for the refusal.
+ * @returns the wait.
+ * @throws {GodotInputError} for a length that may be meant in milliseconds.
+ */
+function waitOf({ kind: _kind, ...event }: Readonly<Record<string, unknown>>, index: number): Record<string, unknown> {
+  const name = event.wait === undefined ? WAIT_NAMES.find(other => event[other] !== undefined) : undefined
+  if (name === undefined) return { wait: undefined, ...event }
+  const { [name]: length, ...others } = event
+  if (UNITLESS_NAMES.has(name) && typeof length === 'number' && length > UNITLESS_SECONDS) {
+    throw new GodotInputError(`events[${index}] is invalid: ${name}: waits are in seconds: give wait: ${length / 1000} for ${length} ms, or wait: ${length} for ${length} s.`)
+  }
+  return { ...others, wait: length }
+}
 
 /**
  * A tool call's event with what the call left out, and in the schema's words where the call used others: `type` for
- * `kind`, Godot's `button_index` for `button`, and Godot's number of a mouse button for its name. An event without a
- * kind gets the one that its fields name, and a key, button, or action without `pressed` is pressed and released after
- * `hold` or {@link TAP_SECONDS}.
+ * `kind`, {@link KIND_NAMES} for the kinds, Godot's names of some fields, and Godot's number of a mouse button for its
+ * name. An event without a kind gets the one that its fields name, and a key, button, or action without `pressed` is
+ * pressed and released after `hold` or {@link TAP_SECONDS}.
  * @param given - the event as the call gives it.
+ * @param index - the event's place in the call, for a refusal.
  * @returns the completed event, or `given` itself when it is no object. What is wrong with it stays, for the validation to name.
+ * @throws {GodotInputError} for a wait that may be meant in milliseconds.
  */
-function completed(given: unknown): unknown {
+function completed(given: unknown, index: number): unknown {
   if (typeof given !== 'object' || given === null || Array.isArray(given)) return given
   const names = new Set(Object.keys(given))
-  const event: Record<string, unknown> = Object.fromEntries(Object.entries(given).map(([name, value]) => {
+  const event: Record<string, unknown> = Object.fromEntries(Object.entries(given).flatMap(([name, value]): [string, unknown][] => {
+    const [first, second] = PAIRS.get(name) ?? []
+    const pair = Pair.safeParse(value)
+    if (first !== undefined && second !== undefined && pair.success && !names.has(first) && !names.has(second)) {
+      return [[first, pair.data[0]], [second, pair.data[1]]]
+    }
     const field = OTHER_FIELDS.get(name)
-    return [field === undefined || names.has(field) ? name : field, value]
+    return [[field === undefined || names.has(field) ? name : field, value]]
   }))
-  if (event.kind === 'wait') {
-    delete event.kind
-    return event
-  }
-  const kind = event.kind ?? kindOf(event)
+  const [kind, fields] = typeof event.kind === 'string' ? namedKind(event.kind) : [event.kind ?? kindOf(event)]
+  if (kind === 'wait') return waitOf(event, index)
   if (kind === undefined) return event
   event.kind = kind
+  for (const [name, value] of Object.entries(fields ?? {})) event[name] ??= value
   if (kind === 'mouse_button' && typeof event.button === 'number') event.button = MOUSE_BUTTONS[event.button - 1] ?? event.button
   if (PRESS_KINDS.has(kind) && event.pressed === undefined) {
     event.pressed = true

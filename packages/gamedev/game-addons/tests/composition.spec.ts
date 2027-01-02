@@ -12,8 +12,9 @@
  * set-up leave with its fiber.
  */
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
 import { chmod, cp, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
-import { join, sep } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { Context, type Events } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
 import { createGodotProject, newGodotProject } from '@deepseek-ai/dsh-godot/src/new-project.ts'
@@ -833,10 +834,11 @@ describe('game_create_human', () => {
     }
     const run = async (args: Record<string, unknown> = {}, signal?: AbortSignal) =>
       await call(context, agent, 'game_create_human', { name: 'Ari', ...args }, signal)
-    /** Return once the calls so far have found the one that makes Ari, which refuses several later calls, one after another. */
+    /** Return once the calls so far have found the one that makes Ari, which refuses several later characters, one after another. */
     const allWait = async () => {
       for (let later = 0; later < 3; later++) {
-        expect(text(await run({ eyes: 'green' }))).toContain('Another call is still making Ari. Wait until it is done, or choose another name.')
+        const refused = await call(context, agent, 'game_create_character', { name: 'Ari', description: 'A green orc.' })
+        expect(text(refused)).toContain('Another call is still making Ari. Wait until it is done, or choose another name.')
       }
     }
     return { ...current, allWait, blender, build, importsOnly, run }
@@ -896,6 +898,48 @@ describe('game_create_human', () => {
     expect(await guideNames(context, project, agent)).toEqual([])
   })
 
+  it('gives another MetaHuman of a name the next number, and the same call again the one that is there', async () => {
+    const { ctx: context, project, run } = await cast()
+    const asset = (name: string): string => join(project, `Content/MetaHumans/${name}/BP_${name}.uasset`)
+    const create = vi.fn(async (_folder: string, spec: HumanSpec): Promise<UnrealHumanResult> => {
+      const folder = `/Game/MetaHumans/${spec.name}`
+      if (existsSync(asset(spec.name))) return { ok: false, reason: `${folder} already exists. Choose a new name.`, fallback: false, taken: folder }
+      await mkdir(dirname(asset(spec.name)), { recursive: true })
+      await writeFile(asset(spec.name), 'asset')
+      return { ok: true, character: `${folder}/Source/${spec.name}`, blueprint: `${folder}/BP_${spec.name}`, preset: 'Ada', note: 'The preset retains its age.' }
+    })
+    context.on('game-mcp/unreal-human', create)
+    const person = async (args: Record<string, unknown>) => JSON.parse(text(await run(args))) as Record<string, unknown>
+    const ari = await person({})
+    expect(ari).toMatchObject({ creator: 'metahuman', blueprint: '/Game/MetaHumans/Ari/BP_Ari', note: 'The preset retains its age.' })
+    const green = await person({ eyes: 'green', creator: 'metahuman' })
+    expect(green).toMatchObject({
+      blueprint: '/Game/MetaHumans/Ari_2/BP_Ari_2', seed: ari.seed, note: '/Game/MetaHumans/Ari exists, so this person is Ari_2. The preset retains its age.',
+    })
+    expect(create).toHaveBeenCalledTimes(3)
+    // Nothing asks the editor for the person that an earlier call made.
+    expect(await person({})).toEqual(ari)
+    expect(create).toHaveBeenCalledTimes(3)
+    expect(await person({ eyes: 'green', creator: 'metahuman' })).toEqual(green)
+    expect(create).toHaveBeenCalledTimes(4)
+    // Once the user deleted the person, the same call makes it again.
+    await rm(asset('Ari'))
+    expect(await person({})).toEqual(ari)
+    expect(create).toHaveBeenCalledTimes(5)
+  })
+
+  it('gives a MakeHuman the next number when the Unreal project has another person of the name, and a character a refusal', async () => {
+    const { ctx: context, agent, importsOnly, run, build } = await cast()
+    context.on('game-mcp/check-unreal-human', (_folder, name) => Promise.resolve(name === 'Ari' ? '/Game/People/Ari' : undefined))
+    importsOnly((_folder, spec) => Promise.resolve({ ok: true, mesh: `/Game/People/${spec.name}/${spec.name}` }))
+    expect(JSON.parse(text(await run()))).toMatchObject({
+      creator: 'makehuman', mesh: '/Game/People/Ari_2/Ari_2', note: '/Game/People/Ari exists, so this person is Ari_2.',
+    })
+    expect(build).toHaveBeenCalledOnce()
+    const orc = await call(context, agent, 'game_create_character', { name: 'Ari', description: 'A green orc.' })
+    expect(text(orc)).toContain('/Game/People/Ari exists. Choose a new name.')
+  })
+
   it('tries the requested look in Creator, then imports a MakeHuman with the original choices when no local preset matches', async () => {
     const { ctx: context, project, run, build } = await cast()
     const spec = { name: 'Ari', preset: 'runner', age: 34, seed: 77, eyes: 'blue', quality: 'cinematic' }
@@ -915,8 +959,11 @@ describe('game_create_human', () => {
     expect(await readFile(join(project, 'models/people/Ari.glb.credits.txt'), 'utf8')).toBe('Asset credit\n')
     expect(build).toHaveBeenCalledOnce()
     expect(build).toHaveBeenCalledWith(path, 'unreal', spec, expect.anything())
-    expect((await run()).isError).toBe(true)
-    expect(build).toHaveBeenCalledOnce()
+    // Another person of that name gets a number, and Creator has said of it already that it has no preset.
+    expect(JSON.parse(text(await run()))).toMatchObject({ creator: 'makehuman', mesh, note: 'models/people/Ari.glb exists, so this person is Ari_2.' })
+    expect(editor).toHaveBeenCalledTimes(4)
+    expect(editor).toHaveBeenLastCalledWith(
+      project, { name: 'Ari_2', preset: 'lead', quality: 'hero', seed: 1405058614 }, path.replace('Ari.glb', 'Ari_2.glb'), false, expect.any(AbortSignal))
   })
 
   it('makes a MakeHuman beside unsaved work in the Unreal editor and says how to get the MetaHuman, but none for an explicit choice', async () => {
@@ -1006,8 +1053,62 @@ describe('game_create_human', () => {
     // An exported game finds a file only by its exact name, also one that the disk finds by another letter case.
     expect(names).toContain(made.path.slice('res://'.length))
     expect(names).toContain(/^Include the text of (.+) in game credits\.$/u.exec(made.credit)?.[1])
-    const again = text(await run({ preset: 'runner' }))
-    expect(names).toContain(/(\S+) exists\. Choose a new name\.$/u.exec(again)?.[1])
+    const other = JSON.parse(text(await run({ preset: 'runner' }))) as { path: string; note: string }
+    expect(other.path).toBe(made.path.replace('Ari.glb', 'Ari_2.glb'))
+    expect(names).toContain(/^(\S+) exists, so this person is Ari_2\.$/u.exec(other.note)?.[1])
+  })
+
+  it('gives another person of a name the next number, and the same call again the person that is there', async () => {
+    const { ctx: context, agent, imports, run, build } = await cast(false)
+    const person = async (args: Record<string, unknown>) => JSON.parse(text(await run(args))) as Record<string, unknown>
+    const ari = await person({})
+    expect(ari).not.toHaveProperty('note')
+    const green = await person({ eyes: 'green' })
+    // The face is the one that the name asked for gives.
+    expect(green).toMatchObject({ path: 'res://models/people/Ari_2.glb', seed: ari.seed, note: 'models/people/Ari.glb exists, so this person is Ari_2.' })
+    expect(await person({ eyes: 'blue' })).toMatchObject({ path: 'res://models/people/Ari_3.glb', note: 'models/people/Ari.glb exists, so this person is Ari_3.' })
+    expect(await person({ name: 'Guard1' })).not.toHaveProperty('note')
+    expect(await person({ name: 'Guard1', preset: 'mechanic' })).toMatchObject({ path: 'res://models/people/Guard1_2.glb' })
+    const long = `A${'b'.repeat(31)}`
+    await person({ name: long })
+    expect(await person({ name: long, age: 40 })).toMatchObject({ path: `res://models/people/${long.slice(0, 30)}_2.glb` })
+    expect(build).toHaveBeenCalledTimes(7)
+    expect(imports).toHaveLength(7)
+    expect(await person({})).toEqual(ari)
+    expect(await person({ eyes: 'green' })).toEqual(green)
+    // A character is drawn anew each time, so it has to get a name of its own.
+    const orc = await call(context, agent, 'game_create_character', { name: 'Ari', description: 'A green orc.' })
+    expect(text(orc)).toContain('models/people/Ari.glb exists. Choose a new name.')
+    expect(build).toHaveBeenCalledTimes(7)
+    expect(imports).toHaveLength(7)
+  })
+
+  it('gives a person the next number while another call makes a person or a character of its name', async () => {
+    const { ctx: context, agent, run, build } = await cast(false)
+    const built = Promise.withResolvers<undefined>()
+    const make = build.getMockImplementation()!
+    build.mockImplementationOnce(async (...args) => {
+      await built.promise
+      return await make(...args)
+    })
+    const first = run()
+    await vi.waitFor(() => { expect(build).toHaveBeenCalledOnce() })
+    const others = await Promise.all(['green', 'blue'].map(eyes => run({ eyes })))
+    const made = others.map(result => JSON.parse(text(result)) as { path: string; note: string })
+    expect(made.map(({ path }) => path).sort()).toEqual(['res://models/people/Ari_2.glb', 'res://models/people/Ari_3.glb'])
+    for (const { path, note } of made) expect(note).toBe(`Another call is still making Ari, so this person is ${basename(path, '.glb')}.`)
+    built.resolve(undefined)
+    expect(JSON.parse(text(await first))).toMatchObject({ path: 'res://models/people/Ari.glb' })
+    const drawn = Promise.withResolvers<never>()
+    const draw = vi.fn(() => drawn.promise)
+    context.on('game-mcp/make-character', draw)
+    const orc = call(context, agent, 'game_create_character', { name: 'Orc', description: 'A green orc.' })
+    await vi.waitFor(() => { expect(draw).toHaveBeenCalledOnce() })
+    expect(JSON.parse(text(await run({ name: 'Orc' })))).toMatchObject({
+      path: 'res://models/people/Orc_2.glb', note: 'Another call is still making Orc, so this person is Orc_2.',
+    })
+    drawn.reject(new Error('The image service is unavailable.'))
+    expect((await orc).isError).toBe(true)
   })
 
   it('imports the finished Godot rig with the two bundled helpers once and keeps subsequent project edits', async () => {
@@ -1237,7 +1338,7 @@ describe('game_create_human', () => {
     const checked: unknown[] = []
     context.on('game-mcp/check-unreal-human', (folder, name, built, convert) => {
       checked.push([folder, name, built, convert])
-      return convert ? Promise.resolve() : Promise.reject(new HarnessError(refusal, 'UNREAL_PROJECT'))
+      return convert ? Promise.resolve(undefined) : Promise.reject(new HarnessError(refusal, 'UNREAL_PROJECT'))
     })
     const editor = vi.fn(async () => await Promise.resolve({ ok: true, mesh: '/Game/People/Ari/Ari' } as const))
     importsOnly(editor)
@@ -1252,7 +1353,7 @@ describe('game_create_human', () => {
     expect(editor).toHaveBeenCalledExactlyOnceWith(project, expect.anything(), glb, true, expect.any(AbortSignal))
   })
 
-  it('gives the same call again the person that the first one is making, and refuses other choices for it meanwhile', async () => {
+  it('gives the same call again the person that the first one is making, and refuses its name to a character meanwhile', async () => {
     const { allWait, project, mcpTools, importsOnly, run, build } = await cast()
     const mesh = '/Game/People/Ari/Ari'
     const imported = Promise.withResolvers<UnrealHumanResult>()
@@ -1284,14 +1385,13 @@ describe('game_create_human', () => {
     expect(editor).toHaveBeenCalledOnce()
   })
 
-  it('gives the same call again the MetaHuman that the first one is making, and refuses another creator for it meanwhile', async () => {
+  it('gives the same call again the MetaHuman that the first one is making', async () => {
     const { ctx: context, allWait, run, build } = await cast()
     const made = Promise.withResolvers<UnrealHumanResult>()
     const editor = vi.fn(() => made.promise)
     context.on('game-mcp/unreal-human', editor)
     const calls = [run(), run()]
     await vi.waitFor(() => { expect(editor).toHaveBeenCalledOnce() })
-    expect(text(await run({ creator: 'makehuman' }))).toContain('Another call is still making Ari.')
     await allWait()
     made.resolve({ ok: true, character: '/Game/MetaHumans/Ari/Source/Ari', blueprint: '/Game/MetaHumans/Ari/BP_Ari' })
     const [first, second] = (await Promise.all(calls)).map(result => JSON.parse(text(result)) as object)
@@ -1379,7 +1479,7 @@ describe('game_create_human', () => {
     const checked: boolean[] = []
     context.on('game-mcp/check-unreal-human', (_folder, _name, built) => {
       checked.push(built)
-      return Promise.resolve()
+      return Promise.resolve(undefined)
     })
     const editor = vi.fn((..._args: unknown[]): Promise<UnrealHumanResult> => Promise.resolve({ ok: true, mesh }))
     const creator = importsOnly(editor)
@@ -1402,7 +1502,8 @@ describe('game_create_human', () => {
     expect(creator).toHaveBeenCalledOnce()
     expect(editor).toHaveBeenCalledOnce()
     expect(checked).toEqual([false])
-    expect(text(await run())).toContain('models/people/Ari.glb exists. Choose a new name.')
+    expect(JSON.parse(text(await run()))).toMatchObject({ mesh, bones: 55 })
+    expect(editor).toHaveBeenCalledOnce()
     // Somebody deleted this one in the editor, so the GLB is imported again.
     await rm(asset)
     await finishLater('Sam')
@@ -1435,18 +1536,22 @@ describe('game_create_human', () => {
     const first = JSON.parse(text(await run({ eyes: 'blue' }))) as Record<string, unknown>
     expect(first.note).toBe('GLB saved. Import pending. Unreal Engine is still downloading. Try again in a few minutes. The same call imports it without building it again.')
     // Another person of that name is not the one that waits, and a MetaHuman comes from Creator alone.
-    const other = await run({ eyes: 'green' })
-    expect(text(other)).toContain('models/people/Ari.glb exists. Choose a new name.')
+    expect(JSON.parse(text(await run({ eyes: 'green' })))).toMatchObject({ mesh, note: 'models/people/Ari.glb exists, so this person is Ari_2.' })
     expect(text(await run({ eyes: 'blue', creator: 'metahuman' }))).toContain('No local rig')
     expect(creator).toHaveBeenCalledTimes(3)
     const { note: _note, ...measured } = first
     expect(JSON.parse(text(await run({ eyes: 'blue' })))).toEqual({ ...measured, mesh })
     expect(creator).toHaveBeenCalledTimes(3)
-    expect(build).toHaveBeenCalledOnce()
-    expect(editor).toHaveBeenCalledTimes(2)
-    // Once imported it is a person of the project like any other.
-    expect(text(await run({ eyes: 'blue' }))).toContain('models/people/Ari.glb exists. Choose a new name.')
-    expect((await readdir(join(project, '.wasdengine'))).filter(name => name.startsWith('human-'))).toEqual([])
+    expect(build).toHaveBeenCalledTimes(2)
+    expect(editor).toHaveBeenCalledTimes(3)
+    // Creator may have a preset by the time that the same call comes again, whose person is imported.
+    const asset = join(project, `Content${mesh.slice('/Game'.length)}.uasset`)
+    await mkdir(join(asset, '..'), { recursive: true })
+    await writeFile(asset, 'mesh')
+    expect(JSON.parse(text(await run({ eyes: 'blue' })))).toEqual({ ...measured, mesh })
+    expect(creator).toHaveBeenCalledTimes(4)
+    expect(build).toHaveBeenCalledTimes(2)
+    expect(editor).toHaveBeenCalledTimes(3)
   })
 
   it('imports with the next same call the GLB that was finished just as a call was stopped', async () => {
@@ -1475,7 +1580,8 @@ describe('game_create_human', () => {
     expect(JSON.parse(text(await run()))).toMatchObject({
       note: `GLB saved. Import pending. Unreal Engine tools are unavailable in this Host. ${unwritten}`,
     })
-    expect(text(await run())).toContain('models/people/Ari.glb exists. Choose a new name.')
+    const { note } = JSON.parse(text(await run())) as { note: string }
+    expect(note).toMatch(/^models\/people\/Ari\.glb exists, so this person is Ari_2\. GLB saved\./u)
     await rm(join(project, 'models/people/Ari.glb'))
     await rm(join(project, '.wasdengine/human-Ari.json'), { recursive: true })
     expect(JSON.parse(text(await run()))).toMatchObject({
@@ -1504,7 +1610,10 @@ describe('game_create_human', () => {
     expect(JSON.parse(text(await run({ name: 'Lee' })))).toHaveProperty('note')
     await writeFile(join(project, '.wasdengine/human-Sam.json'), '{')
     for (const name of ['Lee', 'Sam', 'Max']) await writeFile(join(project, `models/people/${name}.glb`), 'mine, not that one')
-    for (const name of ['Lee', 'Sam', 'Max']) expect(text(await run({ name }))).toContain(`models/people/${name}.glb exists.`)
+    for (const name of ['Lee', 'Sam', 'Max']) {
+      expect(JSON.parse(text(await run({ name })))).toMatchObject({ note: `models/people/${name}.glb exists, so this person is ${name}_2.` })
+      expect(await readFile(join(project, `models/people/${name}.glb`), 'utf8')).toBe('mine, not that one')
+    }
   })
 
   it('says what the build changed beside the model, before what is left of the import and again with the call that finishes it', async () => {
@@ -1853,10 +1962,8 @@ describe('game_create_character', () => {
     expect(build).toHaveBeenCalledOnce()
   })
 
-  it('gives the same call the character that another one is making, and refuses that name to other choices and to a human meanwhile', async () => {
-    const { ctx: context, agent, project, connected, run, build } = await stage()
-    const human = vi.fn()
-    context.on('game-mcp/make-human', human)
+  it('gives the same call the character that another one is making, and refuses that name to other choices meanwhile', async () => {
+    const { project, connected, run, build } = await stage()
     const drawn = Promise.withResolvers<undefined>()
     const make = build.getMockImplementation()!
     build.mockImplementationOnce(async (files, spec) => {
@@ -1869,13 +1976,11 @@ describe('game_create_character', () => {
     const elsewhere = connected.definition.execute({ ...ORC, project }, { signal } as ToolRunContext)
     const busy = 'Another call is still making Orc. Wait until it is done, or choose another name.'
     expect(text(await run({ tail: true }))).toContain(busy)
-    expect(text(await call(context, agent, 'game_create_human', { name: 'Orc', creator: 'makehuman' }))).toContain(busy)
     drawn.resolve(undefined)
     const made = told(await first)
     for (const other of same) expect(told(await other)).toEqual(made)
     expect(await elsewhere).toMatchObject(made)
     expect(build).toHaveBeenCalledOnce()
-    expect(human).not.toHaveBeenCalled()
   })
 
   it('says why a character could not be made, and keeps the codes of the image tools', async () => {

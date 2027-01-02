@@ -10,6 +10,8 @@ import sharp from 'sharp'
 import { afterEach, describe, expect, it } from 'vitest'
 import { GameToolCatalog } from '@deepseek-ai/dsh-game-mcp/src/catalog.ts'
 import type { GameMcpCall } from '@deepseek-ai/dsh-game-mcp'
+import { sessionFiles } from '@deepseek-ai/dsh-game-mcp/kit'
+import { argumentError } from '../src/errors.ts'
 import { graphicsReviewMcpProvider, MCP_PROVIDER_ID } from '../src/mcp.ts'
 import { MCP_DESCRIPTION, MCP_INSTRUCTIONS } from '../src/prompt.ts'
 
@@ -39,6 +41,7 @@ describe('graphicsReviewMcpProvider', () => {
     timeoutMs: 60_000,
     memoryMs: 60_000,
     now: () => 0,
+    image: sessionFiles({ workingDirectory: { ensure: () => Promise.reject(new Error('the review needs no Session')) } }, argumentError, 'image'),
     review: (request) => {
       reviewed.push(request.subject)
       return Promise.resolve('**Fix first:** Raise the title\'s contrast against the sky.')
@@ -58,7 +61,7 @@ describe('graphicsReviewMcpProvider', () => {
       .toContain(`Graphics review guide (where it names one of the tools below without the graphics_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   })
 
-  it('reviews an image at an absolute path and refuses a relative one', async () => {
+  it('reviews an image at an absolute path or at one from the agent\'s game project, and refuses a path that starts from no known folder', async () => {
     folder = await mkdtemp(join(tmpdir(), 'dsh-graphics-review-mcp-'))
     const image = join(folder, 'shot.png')
     await writeFile(image, await sharp({ create: { width: 64, height: 64, channels: 3, background: '#336699' } }).png().toBuffer())
@@ -74,8 +77,14 @@ describe('graphicsReviewMcpProvider', () => {
       }],
     })
     expect(reviewed).toEqual(['the title screen'])
-    const refused = await catalog.run(entry!, { image: 'shot.png', kind: 'batch', work: 'title screen', subject: 'the title screen' }, call)
-    expect(refused).toEqual({ isError: true, content: [{ type: 'text', text: 'image must be an absolute path, got "shot.png".' }] })
+    const relative = { image: 'shot.png', kind: 'batch', work: 'title screen', subject: 'the title screen' }
+    const inProject = await catalog.run(entry!, relative, { ...call, projects: [folder] })
+    expect(inProject.content).toMatchObject([{ text: expect.stringContaining(`Graphics review of ${image}:`) as string }])
+    const { image: path, ...others } = relative
+    const underAnotherName = await catalog.run(entry!, { ...others, path }, { ...call, projects: [folder] })
+    expect(underAnotherName.content).toMatchObject([{ text: expect.stringContaining(`Graphics review of ${image}:`) as string }])
+    const refused = await catalog.run(entry!, relative, call)
+    expect(refused).toEqual({ isError: true, content: [{ type: 'text', text: 'WASD Engine cannot tell which folder image starts from. Pass its absolute path.' }] })
   })
 
   it('refuses a Windows network path, which would connect to another computer with the user\'s credentials, on any system', async () => {

@@ -10,7 +10,7 @@ describe('parseAppServerOptions', () => {
     dataRoot: '/data/paint', requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536,
     maxWorkers: 4, workerMemoryBytes: 8_589_934_592, workerCores: 4, minAvailableMemoryBytes: 0, memoryWaitMs: 0, memoryRecheckMs: 1000,
     workerIdleTimeoutMs: 600_000,
-    workerReclaimIdleMs: 120_000, consolePath: '',
+    workerReclaimIdleMs: 120_000, keptStateMaxBytes: 4 * 1024 ** 3, keptStateTimeoutMs: 60_000, consolePath: '',
   }
 
   it('returns the shared and the server-specific fields', () => {

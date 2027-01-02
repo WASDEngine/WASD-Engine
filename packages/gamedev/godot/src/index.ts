@@ -67,6 +67,7 @@ import {
   MAX_SCRIPT_CALL_SECONDS, MAX_SCRIPT_RUNS, MAX_SCRIPT_SECONDS, resolveScript, runFolderName, runScript, runScriptRuns, type EngineIssue,
   type GodotImportReport, type GodotScriptReport, type GodotScriptRunsReport, type ScriptRun, type ScriptRunTurns,
 } from './script.ts'
+import { limitAfterStart, MAX_TIMER_MS } from './tool-parts.ts'
 import { registerGodotTools, type GodotScriptRequest, type GodotToolHost } from './tools.ts'
 import { GodotVideoError, GodotVideoRecorder, videoPath } from './video.ts'
 import { checkWebBuild, GodotWebCheckError, WEB_CHECK_UNAVAILABLE } from './web-check.ts'
@@ -133,8 +134,17 @@ export interface Config {
   streamMaxWidth: number
   /** Import the project's assets before each run. */
   importBeforeRun: boolean
-  /** Deadline of one import step, before a run or a check, and of the script loading of one `godot_check`, in milliseconds. */
+  /**
+   * Deadline of one import step, before a run or a check, and of the script loading of one `godot_check`, in
+   * milliseconds, however much they print.
+   */
   importTimeoutMs: number
+  /**
+   * Longest time in milliseconds in which an import step, or the script loading of a `godot_check`, may print nothing
+   * before it is stopped. Godot prints a line for each file it imports, so a project with many files imports for as
+   * long as it needs within `importTimeoutMs`.
+   */
+  importSilenceMs: number
   /** Deadline from launch until the game connects, in milliseconds. */
   startTimeoutMs: number
   /**
@@ -334,8 +344,6 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-const MAX_TIMER_MS = 2 ** 31 - 1
-
 /** A group of headless instances that the plugin refuses before starting any. */
 export class GodotInstancesError extends Error {
   override name = 'GodotInstancesError'
@@ -357,7 +365,8 @@ export default class GodotController extends TypertRemoteService {
     streamLossless: z.boolean().default(true),
     streamMaxWidth: z.number().step(1).min(64).max(4096).default(1280),
     importBeforeRun: z.boolean().default(true),
-    importTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_MS).default(180_000),
+    importTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_MS).default(1_800_000),
+    importSilenceMs: z.number().step(1).min(1).max(MAX_TIMER_MS).default(180_000),
     startTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_MS).default(60_000),
     requestTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_MS).default(15_000),
     busyTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_MS).default(120_000),
@@ -502,6 +511,7 @@ export default class GodotController extends TypertRemoteService {
     const toolHost: GodotToolHost = {
       sessions: this.sessions,
       agentRunsMuted: config.agentRunsMuted,
+      startLimitMs: this.startLimitMs(),
       run: async (agent, request, signal) => {
         const run = await this.startRun(agent, request, 'agent', signal)
         await untilAborted(run.started(), signal)
@@ -1149,6 +1159,22 @@ export default class GodotController extends TypertRemoteService {
     })
   }
 
+  /** The longest time in milliseconds that a game may take to start: for a place and memory, the import, and the start itself. */
+  private startLimitMs(): number {
+    const { runSlotWaitMs, memoryWaitMs, importTimeoutMs, startTimeoutMs } = this.config
+    return runSlotWaitMs + memoryWaitMs + importTimeoutMs + startTimeoutMs
+  }
+
+  /**
+   * The time limit of a tool call that may first import a project or start its game, for the tools of other plugins on
+   * the Host, such as one that runs {@link runInstances}.
+   * @param seconds - the longest time that the call itself needs.
+   * @returns milliseconds.
+   */
+  limitAfterStart(seconds: number): number {
+    return limitAfterStart({ startLimitMs: this.startLimitMs() }, seconds)
+  }
+
   /**
    * Run a group of headless instances of a project at once, each running the main scene with environment entries of
    * its own, such as a multiplayer game's server and its clients in a local test. The group first imports the project
@@ -1228,8 +1254,16 @@ export default class GodotController extends TypertRemoteService {
     const workingDirectory = await this.ctx.workingDirectory.ensure(agent, signal)
     const project = await this.engines.project(workingDirectory, request.project, signal)
     const engine = project.engine === 'godot' ? undefined : this.registeredEngine(project.engine)
+    const plays = (game: GodotRun): boolean => game.runtimeKind === (engine?.kind ?? 'libgodot') && game.view().projectDir === project.dir
+    const changes = (game: GodotRun): boolean => !game.terminal && !game.connected
     let { run } = session
-    const start = run === undefined || run.terminal || run.runtimeKind !== (engine?.kind ?? 'libgodot') || run.view().projectDir !== project.dir
+    // Another call may be starting this game, which the recording then shows, or ending it, after which it starts again.
+    while (run !== undefined && changes(run) && plays(run)) {
+      await untilAborted(run.started(), signal)
+      if (changes(run)) await untilAborted(run.whenEnded(), signal)
+      run = session.run
+    }
+    const start = run === undefined || run.terminal || !plays(run)
     let scaled = events
     if (events !== undefined && request.coordinateSpace !== 'window' && hasPointerEvents(events)) {
       const frame = start || session.screenshot?.runId !== run?.id ? undefined : session.screenshot
@@ -1318,6 +1352,7 @@ export default class GodotController extends TypertRemoteService {
         projectDir,
         hostPid: process.pid,
         timeoutMs: this.config.importTimeoutMs,
+        silenceMs: this.config.importSilenceMs,
         graceMs: this.config.stopGraceMs,
         outputBytes: this.config.processOutputBytes,
         signal,
@@ -1516,7 +1551,7 @@ export default class GodotController extends TypertRemoteService {
    */
   private async launch(
     session: GodotSession,
-    game: Omit<GodotRunSpec, 'aceMusic' | 'runId' | 'hostPid' | 'importTimeoutMs' | 'requestTimeoutMs' | 'busyTimeoutMs' | 'outputBytes' | 'maxLogEntries' | 'stream' | 'hidden'>
+    game: Omit<GodotRunSpec, 'aceMusic' | 'runId' | 'hostPid' | 'importTimeoutMs' | 'importSilenceMs' | 'requestTimeoutMs' | 'busyTimeoutMs' | 'outputBytes' | 'maxLogEntries' | 'stream' | 'hidden'>
       & Pick<GameEngineGame, 'stream'>,
     start: GameStart,
     runSlots = 1,
@@ -1532,6 +1567,7 @@ export default class GodotController extends TypertRemoteService {
       runId: randomUUID(),
       hostPid: process.pid,
       importTimeoutMs: config.importTimeoutMs,
+      importSilenceMs: config.importSilenceMs,
       requestTimeoutMs: config.requestTimeoutMs,
       busyTimeoutMs: config.busyTimeoutMs,
       outputBytes: config.processOutputBytes,
@@ -1553,7 +1589,7 @@ export default class GodotController extends TypertRemoteService {
     const { workingDirectory, project } = await this.requestedProject(agent, request.project, signal)
     const selection = await selectScripts(project.dir, workingDirectory, request.paths, signal)
     const note = await csharpNote(project, signal)
-    const noted = note === undefined ? {} : { note }
+    const noted = { ...note === undefined ? {} : { note }, ...selection.leftOut === undefined ? {} : { leftOut: selection.leftOut } }
     if (selection.paths.length === 0) return { projectDir: project.dir, scripts: [], total: 0, ...noted }
     const runtime = await this.requireRuntime(signal)
     const { check } = await this.scripts()
@@ -1568,6 +1604,7 @@ export default class GodotController extends TypertRemoteService {
         paths: selection.paths,
         hostPid: process.pid,
         timeoutMs: this.config.importTimeoutMs,
+        silenceMs: this.config.importSilenceMs,
         graceMs: this.config.stopGraceMs,
         outputBytes: this.config.processOutputBytes,
         signal,

@@ -205,6 +205,13 @@ describe('unreal_play', () => {
     expect(await made.requests('wait')).toMatchObject([{ frames: 1 }, { frames: 2 }, { frames: 1 }, { seconds: 0.5 }, { frames: 2 }])
   })
 
+  it('takes steps under another name, one step and one event without a list, and numbers and labels in another form', async () => {
+    const made = await withProject()
+    const result = await made.call('unreal_play', { actions: { label: 3, events: { key: 'W', hold: '1' }, wait: '0.5', shot: 'true' } })
+    expect(text(result)).toBe(['Started the game.', '1. 3: done, shot 1', '', 'No new errors or warnings.'].join('\n'))
+    expect(await made.requests('input')).toMatchObject([{ events: [{ kind: 'key', key: 'W', pressed: true, hold: 1 }] }])
+  })
+
   it('shows each line that a console command printed once, those of the game\'s own categories from its log', async () => {
     const made = await withProject({ game: { code: { 'ke * Jump': {
       output: ['Ran Jump'], logged: [['LogBlueprintUserMessages', '[BP_Hero_C_0] Jumped'], ['LogConsoleResponse', 'Jump: 1 actor']],

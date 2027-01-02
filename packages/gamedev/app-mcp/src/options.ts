@@ -42,6 +42,10 @@ export interface AppServerOptions {
   readonly workerIdleTimeoutMs: number
   /** Milliseconds without a call after which a waiting call of another Session may take a Session's worker. */
   readonly workerReclaimIdleMs: number
+  /** Most bytes of the states that stopped workers saved for their Sessions' next ones; 0 keeps none. */
+  readonly keptStateMaxBytes: number
+  /** Milliseconds that a worker may take to save its state before it stops, and a new worker to load it. */
+  readonly keptStateTimeoutMs: number
 }
 
 /**
@@ -76,6 +80,8 @@ export const AppServerOptionFields = {
   memoryRecheckMs: z.int().min(1),
   workerIdleTimeoutMs: z.int().min(1),
   workerReclaimIdleMs: z.int().min(1),
+  keptStateMaxBytes: z.int().min(0),
+  keptStateTimeoutMs: z.int().min(1),
 } as const
 
 /**

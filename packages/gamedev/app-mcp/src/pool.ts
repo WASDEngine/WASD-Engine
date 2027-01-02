@@ -32,8 +32,13 @@
  * {@link WorkerSupervisor} describes: a call that declares
  * `afterLostState: 'run'` runs in a fresh worker, and any other call fails
  * without running, at once when the scope holds no place, and so does every
- * such call issued together with it. The
- * workers' folders sit in a folder named after the pool's process id, so two
+ * such call issued together with it. With `keepState`, a worker that the pool
+ * stops saves its state first, for up to `timeoutMs`, and the scope's calls
+ * that come meanwhile wait for that; the scope's next worker then loads the
+ * state before the call that started it, every call runs, and the first is
+ * told what is there again. A state that could not be saved or loaded, or
+ * that had to go because the kept states took more than `maxBytes`, counts as
+ * lost. The workers' and the states' folders sit in a folder named after the pool's process id, so two
  * server processes with one data directory, such as an old server that is
  * still shutting down and its replacement, never delete each other's folders.
  *
@@ -43,6 +48,7 @@
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { abortError, assertDelay, WorkerError, type JsonLineWorker } from './json-line-worker.ts'
+import { keepingFailure, type KeptState, type StateKeeping } from './kept-state.ts'
 import { lowMemoryMessage } from './machine.ts'
 import { MemoryCheck } from './memory-check.ts'
 import { LostState, untilTurn, WorkerSupervisor, type WorkerCallOptions } from './supervisor.ts'
@@ -52,7 +58,7 @@ import type { JsonObject, JsonValue } from './types.ts'
 /** Scope of the calls that name no Session; they share one worker. */
 export const SHARED_SCOPE = 'shared'
 
-/** Scopes whose stop waits to be told on their next calls; older ones are forgotten first. */
+/** Scopes whose stop, and scopes whose kept state, waits for their next calls; older ones are forgotten first. */
 const MAX_NOTICES = 256
 
 /** Name of a server process's folder in the pool root: a positive process id. */
@@ -114,13 +120,24 @@ function processExited(pid: number): boolean {
   }
 }
 
+/** How a {@link WorkerPool} keeps the states of the workers that it stops. */
+export interface KeepStateOptions {
+  /** Saves and loads the application's state. */
+  readonly keeping: StateKeeping
+  /** Milliseconds that each request to a worker may take that saves or loads a state. */
+  readonly timeoutMs: number
+  /** Most bytes that the kept states take together; beyond them the oldest are deleted and count as lost. */
+  readonly maxBytes: number
+}
+
 /** What a {@link WorkerPool} needs. */
 export interface WorkerPoolOptions {
   /** Application name in the pool's messages, such as `Blender`. */
   readonly app: string
   /**
    * Absolute directory that holds a folder for each server process, named by its process id, with a numbered
-   * folder for each of its workers; the pool owns the folder of its own process and those of exited processes.
+   * folder for each of its workers and a `state-<number>` folder for each state it keeps; the pool owns the folder of
+   * its own process and those of exited processes.
    */
   readonly root: string
   /** Start one worker for a scope; the signal aborts when the starting call is cancelled or the pool closes. */
@@ -163,6 +180,8 @@ export interface WorkerPoolOptions {
   readonly callDeadlineMs?: number | undefined
   /** Milliseconds each step of a worker shutdown waits before escalating. */
   readonly closeGraceMs: number
+  /** How the states of the workers that the pool stops are kept; omission loses them. */
+  readonly keepState?: KeepStateOptions | undefined
   /** File-system effects; omission uses Node's. */
   readonly files?: WorkerPoolFiles | undefined
   /** Milliseconds since an arbitrary origin; omission uses `performance.now`. */
@@ -221,7 +240,7 @@ export class WorkerPool {
   private readonly now: () => number
   private readonly processId: number
   private readonly processExited: (pid: number) => boolean
-  /** This process's folder in `root`, which holds the folders of its workers. */
+  /** This process's folder in `root`, which holds the folders of its workers and of the states it keeps. */
   private readonly folder: string
   private readonly entries = new Map<string, Entry>()
   /** Calls that wait for a worker for their scope, in arrival order. */
@@ -231,7 +250,13 @@ export class WorkerPool {
    * gets a place hands its stop to the scope's new supervisor, unless calls that fail because of the stop are deciding.
    */
   private readonly notices = new Map<string, Notice>()
-  /** Stops of released workers that have not finished yet. */
+  /** States kept for scopes that hold no place, oldest first; a scope with one has no {@link Notice}. */
+  private readonly kept = new Map<string, KeptState>()
+  /** Saves of the states of released workers that have not finished, by scope; they never reject. */
+  private readonly saving = new Map<string, Promise<void>>()
+  /** Aborted by {@link WorkerPool.close}, which ends the saves. */
+  private readonly lifetime = new AbortController()
+  /** Stops of released workers, and deletions of kept states, that have not finished yet. */
   private readonly stopping = new Set<Promise<void>>()
   /**
    * Settles when every worker start begun so far, and every stop that the pool began when it released a worker, has
@@ -245,8 +270,8 @@ export class WorkerPool {
   /**
    * @param options - application, worker folder root, worker start, limits, and budgets.
    * @throws RangeError when `maxWorkers` is not a whole number of at least 1, `minAvailableMemoryBytes` is not a
-   *   whole number of at least 0, a wait or a budget is out of range, `requestTimeoutMs` exceeds `maxTimeoutMs`, or
-   *   `callDeadlineMs` is below it.
+   *   whole number of at least 0, a wait, a budget, or the time of a kept state is out of range, `requestTimeoutMs`
+   *   exceeds `maxTimeoutMs`, or `callDeadlineMs` is below it.
    */
   constructor(options: WorkerPoolOptions) {
     if (!Number.isInteger(options.maxWorkers) || options.maxWorkers < 1) {
@@ -269,6 +294,7 @@ export class WorkerPool {
       }
     }
     assertDelay('closeGraceMs', options.closeGraceMs, true)
+    if (options.keepState !== undefined) assertDelay('keepState.timeoutMs', options.keepState.timeoutMs)
     this.options = options
     this.files = options.files ?? NODE_POOL_FILES
     this.now = options.now ?? (() => performance.now())
@@ -301,6 +327,7 @@ export class WorkerPool {
    * `callDeadlineMs` since the call's arrival: the call then runs with what is left. After a stop of the scope's worker
    * that lost its state and that the scope was not told about, a call that declares `afterLostState: 'run'` runs in a
    * fresh worker, the first such call handing the notice to its `onLostState`, as {@link WorkerSupervisor} describes.
+   * After a stop whose state the pool kept, any call runs, in a fresh worker that loaded the state.
    * @param scope - `session:<id>` or {@link SHARED_SCOPE}.
    * @param method - worker method name.
    * @param params - method parameters.
@@ -319,12 +346,14 @@ export class WorkerPool {
     scope: string, method: string, params: JsonObject,
     options: Pick<WorkerCallOptions, 'timeoutMs' | 'signal' | 'afterLostState' | 'onLostState'> = {},
   ): Promise<JsonValue> {
-    if (this.closed) throw new WorkerError('WORKER_EXITED', `The ${this.options.app} server is shutting down.`)
+    if (this.closed) throw this.closing()
     // The supervisor compares the deadline with `performance.now()`, which the `now` option does not replace.
     const arrived = performance.now()
     const timeoutMs = options.timeoutMs ?? this.options.requestTimeoutMs
     assertDelay('timeoutMs', timeoutMs)
     assertWithin('timeoutMs', timeoutMs, this.options.maxTimeoutMs)
+    const saving = this.saving.get(scope)
+    if (saving !== undefined) await this.untilSaved(saving, options.signal)
     // A scope with a stop to tell holds no place; a call that cannot run after it fails without waiting for one.
     const notice = this.notices.get(scope)
     if (notice !== undefined && options.afterLostState !== 'run') await this.failAfterStop(scope, notice, options.signal)
@@ -346,7 +375,8 @@ export class WorkerPool {
   /**
    * Stop a scope's worker at the request of the scope's caller, in turn after the scope's earlier calls. The scope
    * then gives its place up to a waiting call; its next call starts a fresh worker, and neither that call nor a later
-   * one is told that the state was lost, nor about a stop of the scope's worker that the scope had not heard of yet.
+   * one is told that the state was lost, nor about a stop of the scope's worker that the scope had not heard of yet,
+   * whose state goes when the pool kept it.
    * @param scope - `session:<id>` or {@link SHARED_SCOPE}.
    * @param signal - cancels the wait for the scope's earlier calls; a stop that began finishes.
    * @returns whether the scope's worker was running.
@@ -354,8 +384,16 @@ export class WorkerPool {
    *   reason.
    */
   async stopWorker(scope: string, signal?: AbortSignal): Promise<boolean> {
-    if (this.closed) throw new WorkerError('WORKER_EXITED', `The ${this.options.app} server is shutting down.`)
+    if (this.closed) throw this.closing()
+    const saving = this.saving.get(scope)
+    if (saving !== undefined) await this.untilSaved(saving, signal)
     this.notices.delete(scope)
+    const kept = this.takeKept(scope)
+    if (kept !== undefined) {
+      await kept.discard()
+      // No worker held the scope's state. One that runs by now belongs to a call that came after this one.
+      return false
+    }
     const entry = this.entries.get(scope)
     if (entry === undefined) return false
     this.enter(entry)
@@ -376,15 +414,109 @@ export class WorkerPool {
     return entry === undefined ? [] : entry.notes.splice(0)
   }
 
-  /** Refuse the calls that wait for a worker, stop every worker, wait for them, and delete this process's folder. */
+  /**
+   * Refuse the calls that wait for a worker, stop every worker, also one that saves its state, wait for them, and delete
+   * this process's folder with the states it kept.
+   */
   async close(): Promise<void> {
     this.closed = true
-    for (const waiter of [...this.waiting]) waiter.refuse(new WorkerError('WORKER_EXITED', `The ${this.options.app} server is shutting down.`))
+    this.lifetime.abort(this.closing())
+    for (const waiter of [...this.waiting]) waiter.refuse(this.closing())
     const entries = [...this.entries.values()]
     this.entries.clear()
     for (const entry of entries) this.disarm(entry)
     await Promise.all([...entries.map(async (entry) => { await entry.supervisor.close() }), ...this.stopping])
     await this.files.removeDirectory(this.folder)
+  }
+
+  /** The failure of a call while the pool closes or after it closed. */
+  private closing(): WorkerError {
+    return new WorkerError('WORKER_EXITED', `The ${this.options.app} server is shutting down.`)
+  }
+
+  /**
+   * Wait while a scope's stopped worker saves its state, after which the scope's calls know whether it was kept.
+   * @param saving - settles with the save.
+   * @param signal - cancels the wait.
+   * @throws WorkerError `WORKER_EXITED` when the pool closes meanwhile. A cancellation rejects with the abort reason.
+   */
+  private async untilSaved(saving: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+    await untilTurn(saving, signal === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, signal]))
+  }
+
+  /** Take the state kept for a scope, if any. */
+  private takeKept(scope: string): KeptState | undefined {
+    const state = this.kept.get(scope)
+    this.kept.delete(scope)
+    return state
+  }
+
+  /**
+   * Keep a state for the scope's next worker, and delete the oldest kept states beyond `maxBytes` and
+   * {@link MAX_NOTICES}, whose scopes are told that theirs was lost.
+   */
+  private keep(scope: string, state: KeptState, maxBytes: number): void {
+    this.kept.set(scope, state)
+    let bytes = [...this.kept.values()].reduce((total, { bytes: size }) => total + size, 0)
+    for (const [oldest, { stop, bytes: size }] of this.kept) {
+      if (bytes <= maxBytes && this.kept.size <= MAX_NOTICES) break
+      bytes -= size
+      void this.takeKept(oldest)?.discard()
+      this.notify(oldest, new LostState(stop))
+    }
+  }
+
+  /** Have the scope's next calls act on a stop that lost its worker's state. */
+  private notify(scope: string, state: LostState): void {
+    this.notices.delete(scope)
+    this.notices.set(scope, { state, deciding: 0 })
+    while (this.notices.size > MAX_NOTICES) this.notices.delete(this.notices.keys().next().value as string)
+  }
+
+  /**
+   * Have the worker of an entry that gave its place up save its state for the scope's next worker. The stop counts as one
+   * that lost the state when the worker cannot save it; a worker that has nothing to save leaves nothing to tell.
+   * @param entry - the entry, whose worker has no call running.
+   * @param stop - what stops the worker.
+   * @param keepState - how the pool keeps states.
+   * @returns settles once the scope's next calls know what became of the state; it never rejects.
+   */
+  private async save(
+    { scope: { key }, supervisor }: Entry, stop: string, { keeping, timeoutMs, maxBytes }: KeepStateOptions,
+  ): Promise<void> {
+    this.serial += 1
+    const directory = join(this.folder, `state-${String(this.serial)}`)
+    const discard = async (): Promise<void> => { await this.background(this.files.removeDirectory(directory)) }
+    try {
+      await this.files.makeDirectory(directory)
+      const saved = await keeping.save(async (method, params) => (
+        await supervisor.call(method, params, { timeoutMs, signal: this.lifetime.signal })), directory)
+      if (saved === undefined) {
+        await discard()
+        return
+      }
+      this.keep(key, {
+        stop, bytes: saved.bytes, discard,
+        load: async (worker, signal) => await keeping.load(async (method, params) => (
+          await worker.request(method, params, { timeoutMs, signal })), saved.state, { shared: key === SHARED_SCOPE }),
+      }, maxBytes)
+    } catch (error) {
+      await discard()
+      this.notify(key, new LostState(`${stop}, and its state could not be saved first (${keepingFailure(error)})`))
+    }
+  }
+
+  /**
+   * Run work that `close` waits for.
+   * @param work - the work; its failure is dropped, since all it can leave behind is a folder that goes when the next
+   *   server process prepares the pool.
+   * @returns settles with the work; it never rejects.
+   */
+  private async background(work: Promise<void>): Promise<void> {
+    const settled = work.catch((error: unknown) => { void error })
+    this.stopping.add(settled)
+    await settled
+    this.stopping.delete(settled)
   }
 
   /**
@@ -541,8 +673,8 @@ export class WorkerPool {
   }
 
   /**
-   * A new entry for a scope, whose supervisor takes over the stop that the scope's calls have not been told about,
-   * unless calls that fail because of it are about to tell the scope.
+   * A new entry for a scope, whose supervisor takes over the state kept for the scope, or the stop that the scope's calls
+   * have not been told about, unless calls that fail because of it are about to tell the scope.
    */
   private createEntry(key: string): Entry {
     this.serial += 1
@@ -560,6 +692,7 @@ export class WorkerPool {
         // The scope keeps its place while a call runs; otherwise a waiting call may take it now.
         onExit: () => { this.admitWaiting() },
         lost,
+        kept: this.takeKept(key),
       }),
       active: 0,
       lastUsed: this.now(),
@@ -657,29 +790,33 @@ export class WorkerPool {
   /**
    * Remove a scope's entry and stop its worker in the background. The scope's next calls are told about a stop of the
    * worker that no call has told the scope about yet, such as an exit between calls, or else, when the worker is
-   * running, about this stop, which `notice` names.
+   * running, about this stop, which `notice` names. With `keepState`, the running worker saves its state first, and a
+   * kept state that the scope's calls had no worker load yet stays kept.
    * @param notice - what stops the worker, such as an idle stop, or `undefined` for a scope that gives its place up.
    * @returns settles once the worker stopped and its folder is gone; it never rejects.
    */
   private retire(entry: Entry, notice: string | undefined): Promise<void> {
-    this.entries.delete(entry.scope.key)
+    const { scope, supervisor } = entry
+    const { keepState } = this.options
+    this.entries.delete(scope.key)
     this.disarm(entry)
-    const lost = entry.supervisor.takeLostState()
-      ?? (entry.supervisor.running && notice !== undefined ? new LostState(notice) : undefined)
-    if (lost !== undefined) {
-      this.notices.delete(entry.scope.key)
-      this.notices.set(entry.scope.key, { state: lost, deciding: 0 })
-      while (this.notices.size > MAX_NOTICES) this.notices.delete(this.notices.keys().next().value as string)
+    const unloaded = supervisor.takeKeptState()
+    const lost = supervisor.takeLostState()
+    let saved: Promise<void> | undefined
+    if (unloaded !== undefined) this.keep(scope.key, unloaded, keepState?.maxBytes ?? 0)
+    else if (lost !== undefined) this.notify(scope.key, lost)
+    else if (supervisor.running && notice !== undefined) {
+      if (keepState === undefined) this.notify(scope.key, new LostState(notice))
+      else {
+        saved = this.save(entry, notice, keepState).finally(() => { this.saving.delete(scope.key) })
+        this.saving.set(scope.key, saved)
+      }
     }
-    const stop = (async () => {
-      await entry.supervisor.close()
-      await this.files.removeDirectory(entry.scope.directory)
-    })().catch((error: unknown) => {
-      // The worker has stopped; a folder that could not be deleted goes when the next server process prepares the pool.
-      void error
-    })
-    this.stopping.add(stop)
-    void stop.finally(() => { this.stopping.delete(stop) })
+    const stop = this.background((async () => {
+      await saved
+      await supervisor.close()
+      await this.files.removeDirectory(scope.directory)
+    })())
     // The next start, such as that of the waiting call that takes the place, waits until this worker has exited.
     this.starting = Promise.all([this.starting, stop]).then(() => undefined)
     return stop

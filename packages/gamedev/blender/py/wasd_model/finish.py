@@ -1404,7 +1404,7 @@ def finish(glb, blend=None, picture=None, edge=384, report=None, replace=True):
     scene = bpy.context.scene
     common.set_threads(scene)
     name = OPT.get('name') or os.path.splitext(os.path.basename(glb))[0]
-    notes = []
+    notes = list(common.NOTES.values())
     if bpy.context.object is not None and bpy.context.object.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
     _refuse_rigs(scene)

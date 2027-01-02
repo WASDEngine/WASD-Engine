@@ -10,7 +10,7 @@ import { extname } from 'node:path'
 import { checkedInteger, namedFileSize, replaceableFile } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { InferArgs, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { modelTaskId, type ModelRequest } from './api.ts'
-import { MODEL3D_ERROR, ModelGenerationError } from './errors.ts'
+import { refusal } from './errors.ts'
 import { fitImage, MAX_READ_BYTES } from './image.ts'
 import type { ModelTaskId } from './types.ts'
 
@@ -117,7 +117,7 @@ export interface FileHost {
 }
 
 function refuse(message: string): never {
-  throw new ModelGenerationError(message, MODEL3D_ERROR.refused)
+  throw refusal(message)
 }
 
 /** Where the call saves its model, refusing a file it may not write. */
@@ -155,7 +155,7 @@ async function sourceOf(args: ModelArgs, host: FileHost, exec: ToolRunContext): 
  * @param exec - the call's execution.
  * @returns the call.
  * @throws ModelGenerationError with code `MODEL3D_REFUSED` when the arguments do not fit together, or a file they name
- * cannot be used; the file system's or the path's own error for a file that cannot be read or written.
+ * cannot be used or starts from no known folder; the file system's own error for a file that cannot be read or written.
  */
 export async function resolveCall(args: ModelArgs, host: FileHost, exec: ToolRunContext): Promise<ModelCall> {
   const target = await targetOf(args, host, exec)

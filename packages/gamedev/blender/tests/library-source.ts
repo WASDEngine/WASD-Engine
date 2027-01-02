@@ -22,7 +22,7 @@ export interface LibraryFunction {
 export interface Library {
   /** The public functions in the order of `__all__`. */
   readonly functions: ReadonlyMap<string, LibraryFunction>
-  /** The other names of `__all__`, in its order: modules and classes that the import passes on, such as `bpy`. */
+  /** The other names of `__all__`, in its order: modules, classes, and constants, such as `bpy` and `PI`. */
   readonly imports: readonly string[]
   /** The material kinds of `KINDS` in `materials.py`. */
   readonly kinds: readonly string[]
@@ -123,8 +123,8 @@ export function readLibrary(read: (file: string) => string = readLibraryFile): L
   const imports: string[] = []
   // The first __all__ is the Blender branch; the one without Blender lists only smoothstep and math.
   for (const name of stringList(init, '__all__')) {
-    const module = modules.get(name)
-    // bpy, bmesh, math, np, Vector, and Matrix are modules and classes, not the library's functions.
+    // Names that start with a capital, such as Color and PI, are classes and constants, not the library's functions.
+    const module = /^[a-z]/u.test(name) ? modules.get(name) : undefined
     if (module === undefined) {
       imports.push(name)
       continue

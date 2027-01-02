@@ -10,20 +10,27 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { lstat, mkdir, rename, rm, rmdir, writeFile } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { DownloadHost } from './download.ts'
+import type { OtherNames } from './given-arguments.ts'
+import { projectPaths, sessionFiles, type PathArguments } from './path-arguments.ts'
 import { isNetworkPath, modelSeesImages } from './plugin-kit.ts'
 import { declaredArguments } from './project-tools.ts'
 import type { GameMcpContent, GameMcpTool, JsonObject } from './provider.ts'
+import { fetchFailureText } from './run-set.ts'
 
 /** Most bytes of one JSON response. */
 const MAX_JSON_BYTES = 64 * 1024 * 1024
 
 /** Most bytes of one preview image. */
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+
+/** Milliseconds before a request goes out again that did not reach the library or that its server failed. */
+const RETRY_MS = 3000
 
 /** Most redirects one request follows, each to a host the library serves from. */
 const MAX_REDIRECTS = 5
@@ -127,6 +134,8 @@ export interface AssetLibraryHttpOptions {
   readonly userAgent: string
   /** The fetch implementation. */
   readonly fetch: typeof fetch
+  /** Waits before a failed request goes out again. */
+  readonly wait: DownloadHost['wait']
   /** The plugin's error for a failed request. */
   readonly errors: Pick<AssetLibraryErrors, 'request'>
 }
@@ -164,8 +173,21 @@ export class AssetLibraryHttp {
     return this.options.errors.request(new AssetLibraryRequestError(status, text, cause === undefined ? undefined : { cause }))
   }
 
+  /** The answer to one GET request, which goes out once more after {@link RETRY_MS} when the first does not arrive or is a 5xx. */
+  private async answer(target: URL, accept: string, signal: AbortSignal): Promise<Response> {
+    const { fetch, userAgent, wait } = this.options
+    const send = (): Promise<Response> => fetch(target, { headers: { 'user-agent': userAgent, accept }, signal, redirect: 'manual' })
+    const first = await send().catch(() => undefined)
+    if (first !== undefined && first.status < 500) return first
+    signal.throwIfAborted()
+    await first?.body?.cancel()
+    await wait(RETRY_MS, signal)
+    return await send()
+  }
+
   /**
-   * Send one GET request and follow its redirects.
+   * Send one GET request and follow its redirects. A request that does not reach its host, or that the host answers with a
+   * 5xx status, goes out once more.
    * @param url - the URL.
    * @param accept - value of the `Accept` header.
    * @param what - what the response is, for errors.
@@ -184,10 +206,10 @@ export class AssetLibraryHttp {
         throw this.failure(0, `${library} named ${what} at ${target.href}, which is not ${article} ${library} address, so nothing was downloaded from it.`)
       }
       try {
-        response = await this.options.fetch(target, { headers: { 'user-agent': this.options.userAgent, accept }, signal, redirect: 'manual' })
+        response = await this.answer(target, accept, signal)
       } catch (error) {
         signal.throwIfAborted()
-        throw this.failure(0, `Could not reach ${library} at ${target.host} for ${what}: ${message(error)}`, error)
+        throw this.failure(0, `Could not reach ${library} at ${target.host} for ${what}: ${fetchFailureText(error)}`, error)
       }
       const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null
       if (location === null) break
@@ -312,6 +334,8 @@ export interface AssetLibraryClientOptions {
   readonly userAgent: string
   /** The fetch implementation. */
   readonly fetch: typeof fetch
+  /** Waits before a failed request goes out again. */
+  readonly wait: DownloadHost['wait']
   /** What one download fetches, as errors name it, such as `the file`. */
   readonly downloads: string
   /** The plugin's error for a failed request. */
@@ -329,14 +353,14 @@ export class AssetLibraryClient {
   protected readonly http: AssetLibraryHttp
 
   /**
-   * @param client - the library's name, API URL, and hosts, the user agent, the fetch implementation, and the plugin's
-   * error for a failed request.
+   * @param client - the library's name, API URL, and hosts, the user agent, the fetch implementation, the wait before a
+   * request goes out again, and the plugin's error for a failed request.
    */
   constructor(private readonly client: AssetLibraryClientOptions) {
-    const { library, domains, userAgent, errors } = client
+    const { library, domains, userAgent, fetch, wait, errors } = client
     this.base = new URL(client.apiUrl.endsWith('/') ? client.apiUrl : `${client.apiUrl}/`)
     // A library's answers name its files' URLs, and a redirect names another, so neither may send a request elsewhere.
-    this.http = new AssetLibraryHttp({ library, api: this.base, domains, userAgent, fetch: client.fetch, errors })
+    this.http = new AssetLibraryHttp({ library, api: this.base, domains, userAgent, fetch, wait, errors })
   }
 
   /**
@@ -467,20 +491,30 @@ export async function shownPreview<Stored>(
   }
 }
 
+/** The argument of a download that holds a path. */
+const DIRECTORY_PATHS: PathArguments = { names: new Set(['directory']) }
+
+/** What agents also call the arguments of a library's tools. */
+export const LIBRARY_ARGUMENT_NAMES: OtherNames = {
+  query: ['search', 'keywords', 'q'],
+  id: ['asset_id', 'asset', 'name', 'asset_name', 'slug', 'ids', 'assets'],
+  directory: ['folder', 'destination', 'output_dir'],
+}
+
 /** The download tool of a library, as connected agents call it. */
 export interface ConnectedDownload {
   /** Name of the tool that writes files. */
   readonly tool: string
-  /** Schema of its `directory` argument, which connected agents must pass as an absolute path. */
+  /** Schema of its `directory` argument, which connected agents must pass: an absolute path, or one from their game project. */
   readonly directory: JsonObject
-  /** The plugin's error for a `directory` that is not absolute. */
+  /** The plugin's error for a `directory` that starts from no known folder. */
   readonly errors: Pick<AssetLibraryErrors, 'argument'>
 }
 
 /**
  * A library's tools for agents connected through the MCP server. They need no Session: each preview image's bytes wait
  * for the call's result, which sends them after its text, every tool but the download is read-only, and the download
- * takes its folder as an absolute path.
+ * takes its folder as an absolute path or one from the agent's game project.
  * @param build - builds the tool definitions for a preview surface.
  * @param download - the tool that writes files.
  * @returns the server tools, in the definitions' order.
@@ -507,33 +541,32 @@ export function connectedLibraryTools<Stored>(
       name: definition.name,
       definition,
       inputSchema: { type: 'object', additionalProperties: false, properties: { ...properties, directory: download.directory }, required: [...required, 'directory'] },
+      otherNames: LIBRARY_ARGUMENT_NAMES,
       readOnly: false,
-      prepare(args) {
-        const directory = args.directory
-        if (typeof directory !== 'string' || !isAbsolute(directory)) return Promise.reject(download.errors.argument('directory must be an absolute path.'))
-        return Promise.resolve({ args })
-      },
+      prepare: (args, call) => new Promise((resolve) => {
+        resolve({ args: projectPaths(args, DIRECTORY_PATHS, call.projects, message => download.errors.argument(message)) })
+      }),
       content,
     }
   })
 }
 
 /**
- * The resolver of the folder a download writes into: an absolute folder as it is, and a relative one, or the call's
- * default, inside the calling Session's working directory.
+ * The resolver of the folder a download writes into: an absolute folder as it is, and any other, or the call's default,
+ * from the calling Session's working directory, as {@link sessionFiles} has it.
  * @param ctx - the plugin's context, with the working directory service.
- * @param errors - the plugin's error for a folder on another computer, and for a relative one without a Session.
+ * @param errors - the plugin's error for a folder on another computer, for one that starts from no known folder, and for
+ *   a relative one without a Session.
  * @returns the resolver, which takes the folder the call names, the default relative folder, and the call.
  */
 export function downloadFolders<A>(
   ctx: { readonly workingDirectory: { ensure(agent: A, signal: AbortSignal): Promise<string> } },
   errors: Pick<AssetLibraryErrors, 'argument'>,
 ): (requested: string | undefined, fallback: string, exec: { readonly agent?: A; readonly signal: AbortSignal }) => Promise<string> {
+  const named = sessionFiles(ctx, message => errors.argument(message), 'directory')
   return async (requested, fallback, exec) => {
     if (requested !== undefined && isNetworkPath(requested)) throw errors.argument(`${requested} is a network path; pass a folder on this computer.`)
-    if (requested !== undefined && isAbsolute(requested)) return requested
-    if (exec.agent === undefined) throw errors.argument('Pass directory as an absolute path.')
-    return resolve(await ctx.workingDirectory.ensure(exec.agent, exec.signal), requested ?? fallback)
+    return await named(requested ?? fallback, exec)
   }
 }
 

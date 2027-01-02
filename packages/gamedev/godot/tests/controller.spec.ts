@@ -81,7 +81,8 @@ describe('configuration', () => {
       runtimeManifestSha256: 'ee7597332220344902fb2f752e8e05c8a307cec2c24efba48727dae782c4744d',
       runtimePlatforms: ['darwin-arm64', 'linux-x64', 'win32-x64'],
       libgodotPath: '', runnerPath: '', streamFps: 30, streamQuality: 0.9, streamLossless: true, streamMaxWidth: 1280,
-      importBeforeRun: true, importTimeoutMs: 180_000, startTimeoutMs: 60_000, requestTimeoutMs: 15_000, busyTimeoutMs: 120_000,
+      importBeforeRun: true, importTimeoutMs: 1_800_000, importSilenceMs: 180_000, startTimeoutMs: 60_000, requestTimeoutMs: 15_000,
+      busyTimeoutMs: 120_000,
       stopGraceMs: 3000, processOutputBytes: 1024 * 1024, maxLogEntries: 5000, maxRuns: 8, runMemoryBytes: 4 * 1024 ** 3, runCores: 2,
       idleRunStopMs: 60_000, runSlotWaitMs: 600_000, maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20,
       maxHeadlessProcesses: 2, minAvailableMemoryBytes: 512 * 1024 ** 2, memoryWaitMs: 60_000, memoryRecheckMs: 1000, hiddenFps: 10,
@@ -390,6 +391,18 @@ posix('recordings for other plugins', () => {
     const recording = await c.godot.record(c.owner.agent, { ...request, stopStarted: true }, signal)
     expect(recording.started).toBe(true)
     await expectRemote(c.godot.control(OWNER, { action: 'pause' }, signal), 'godot/not-running')
+  })
+
+  it('waits for the game that another call starts, and starts one again that another call stops', async () => {
+    const c = await setup()
+    const starting = callTool(c, 'godot_run')
+    await until(() => c.godot.session(c.owner.agent).run !== undefined)
+    expect((await c.godot.record(c.owner.agent, request, signal)).started).toBe(false)
+    await starting
+    const stopping = callTool(c, 'godot_stop')
+    await until(() => c.godot.session(c.owner.agent).run?.connected === false)
+    expect((await c.godot.record(c.owner.agent, { ...request, stopStarted: true }, signal)).started).toBe(true)
+    await stopping
   })
 
   it('leaves the Session\'s game running when the game it would record fails to start', async () => {

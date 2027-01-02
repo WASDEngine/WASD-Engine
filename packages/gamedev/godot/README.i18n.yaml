@@ -27,8 +27,8 @@
   en: 6626dd0429cadc93
   zh: 114131a5322cb581
 /deepseek-ai-dsh-godot/use-this-package/configuration:
-  en: 29cb66ca19511aec
-  zh: 57104800b35cd47b
+  en: 172c2f23948336e0
+  zh: 34d1b84c60885ad7
 /deepseek-ai-dsh-godot/use-this-package/godot-runtime:
   en: 780ebebf760dc6e5
   zh: d0fa2776ca0782e5
@@ -36,20 +36,20 @@
   en: 2ca6f8f27d195ebc
   zh: 6ce07ac92b33d704
 /deepseek-ai-dsh-godot/use-this-package/game-runs:
-  en: b94f1ed0dc775fe3
-  zh: 0917f800bbc1fa2c
+  en: 40ffde5b6b6fdf7e
+  zh: 4cf9c61b4c8c8c17
 /deepseek-ai-dsh-godot/use-this-package/the-harness:
   en: 929a79187d65ac62
   zh: 02be1477078e22ba
 /deepseek-ai-dsh-godot/use-this-package/tools:
-  en: 3acdabe519202124
-  zh: 2963e43bf7922692
+  en: 249a288580e1782b
+  zh: 1dcdaaee75c0c4a4
 /deepseek-ai-dsh-godot/use-this-package/play-tests:
   en: 41cc74d7723747c1
   zh: 5f657672b34ae48f
 /deepseek-ai-dsh-godot/use-this-package/views-code-and-recordings:
-  en: 126b217ca6f20023
-  zh: 0fef4899af6974c2
+  en: 9680456d59df26f5
+  zh: 6ea3e739a6fe6e7b
 /deepseek-ai-dsh-godot/use-this-package/tools-for-connected-agents:
   en: f4c9f4561ab72703
   zh: fe772f81f0965f6b
@@ -75,14 +75,14 @@
   en: 6dd6b4c35daa6dc7
   zh: fb688f617c21d563
 /deepseek-ai-dsh-godot/use-this-package/instance-groups:
-  en: ff7fe49f8bf9f3fe
-  zh: 97f5e03c377bcf19
+  en: 7d1333b60a0150bc
+  zh: e386bc8b3d3c6326
 /deepseek-ai-dsh-godot/use-this-package/recordings-for-other-plugins:
-  en: 9e06c881f6c97d66
-  zh: fde1433b91450b9a
+  en: 01cf30cc939ee656
+  zh: 87a52527f80bddc4
 /deepseek-ai-dsh-godot/use-this-package/import-for-other-plugins:
-  en: cfc1899bb2778502
-  zh: b516626db636694f
+  en: 640e3f12b3f80dba
+  zh: 10a8bc6a2d62a4e8
 /deepseek-ai-dsh-godot/use-this-package/new-project-for-other-plugins:
   en: 178893ef9c275577
   zh: 3c3b028b0d57186f
@@ -120,8 +120,8 @@
   en: 7148830735bb226f
   zh: 51ae08c74aa5a4a0
 /deepseek-ai-dsh-godot/model-experience/godot-tool-declarations/token-effect:
-  en: 6de9255ba567cac1
-  zh: 3f31590f524e0ee2
+  en: 491cc3167e8e164b
+  zh: e76817911db199fd
 /deepseek-ai-dsh-godot/model-experience/godot-tool-declarations/kv-cache-effect:
   en: 3d742403be266c3c
   zh: 54c71f32942edd70

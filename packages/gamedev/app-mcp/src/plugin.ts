@@ -8,7 +8,7 @@
 
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { offerAppTools, type AppGameMcpIdentity } from './game-mcp.ts'
+import { offerAppTools, type AppGameMcpIdentity, type AppPathArguments } from './game-mcp.ts'
 import { reportSessionCalls, type AppToolMakers } from './makers.ts'
 import { TOOL_CALL_RESERVE_MS, type AppServerOptions } from './options.ts'
 import { holdSessionCalls, type AppToolsReady } from './ready.ts'
@@ -28,8 +28,12 @@ export interface AppMcpPluginConfig extends AppServerOptions {
 /** Names of the fields of `C` that hold strings. */
 type StringField<C> = { [K in keyof C]-?: C[K] extends string ? K : never }[keyof C] & string
 
-/** How {@link registerAppMcpPlugin} registers one plugin's server. */
-export interface AppMcpPlugin<C> {
+/**
+ * How {@link registerAppMcpPlugin} registers one plugin's server. The arguments of {@link AppPathArguments} are those that
+ * a connected agent may give relative to its game project folder; the server's own `pathArguments` do the same for a
+ * Session's calls.
+ */
+export interface AppMcpPlugin<C> extends AppPathArguments {
   /** Application name that starts each configuration error, such as `Blender`. */
   readonly app: string
   /** Server key and tool namespace: tools become `mcp__<serverName>__<tool>`. */
@@ -46,11 +50,6 @@ export interface AppMcpPlugin<C> {
   readonly makers?: AppToolMakers
   /** What each call of the server's tools waits for before it goes to the server; absent, calls go at once. */
   readonly ready?: AppToolsReady
-  /**
-   * Names of the tools' arguments that hold a file path or a list of them, at any depth, which a connected agent may give
-   * relative to its game project folder; the server's own `pathArguments` do the same for a Session's calls. Absent, none.
-   */
-  readonly pathArguments?: readonly string[]
 }
 
 /**
@@ -59,9 +58,10 @@ export interface AppMcpPlugin<C> {
  * `toolCallTimeoutMs`, so a request that runs out of time fails before the MCP client gives up on
  * its tool call. The server options are `dataRoot`, `requestTimeoutMs`,
  * `toolCallTimeoutMs`, `graceMs`, `maxLogBytes`, the worker limits (`maxWorkers`, `workerMemoryBytes`, `workerCores`,
- * `minAvailableMemoryBytes`, `memoryWaitMs`, `memoryRecheckMs`, `workerIdleTimeoutMs`, `workerReclaimIdleMs`), and the
- * `options` fields, each under its Config name; the MCP client gets `toolCallTimeoutMs` and `startupTimeoutMs` as its
- * budgets. With `gameMcp`, the server's tools are also offered to agents connected through WASD Engine's MCP server.
+ * `minAvailableMemoryBytes`, `memoryWaitMs`, `memoryRecheckMs`, `workerIdleTimeoutMs`, `workerReclaimIdleMs`), the
+ * limits of the states that stopped workers saved (`keptStateMaxBytes`, `keptStateTimeoutMs`), and the `options` fields,
+ * each under its Config name; the MCP client gets `toolCallTimeoutMs` and `startupTimeoutMs` as its budgets. With
+ * `gameMcp`, the server's tools are also offered to agents connected through WASD Engine's MCP server.
  * With `ready`, each call, by a Session or a connected agent, waits for it first, and with `makers`, each call that goes
  * on is reported with the AI model and the agent it comes from.
  * @param ctx - plugin context that injects `mcpManager`.
@@ -97,6 +97,8 @@ export function registerAppMcpPlugin<C extends AppMcpPluginConfig & { readonly [
     memoryRecheckMs: config.memoryRecheckMs,
     workerIdleTimeoutMs: config.workerIdleTimeoutMs,
     workerReclaimIdleMs: config.workerReclaimIdleMs,
+    keptStateMaxBytes: config.keptStateMaxBytes,
+    keptStateTimeoutMs: config.keptStateTimeoutMs,
   }
   for (const field of plugin.options) options[field] = config[field]
   registerAppMcpServer(ctx, {

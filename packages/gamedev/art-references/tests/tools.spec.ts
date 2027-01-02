@@ -113,14 +113,33 @@ describe('reference_search', () => {
     expect(imageNames(blind)).toEqual([])
   })
 
-  it('refuses calls without queries or pages, with too many, or with a page that is not a web address, before any search', async () => {
-    const current = await composed({ maxQueries: 2, maxPages: 1 })
+  it('searches the first queries and pages of a call with too many, and names the others', async () => {
+    const current = await composed({ maxQueries: 1, maxPages: 1 })
+    await knightWeb(current)
+    const result = await callTool(current, 'reference_search', {
+      queries: ['knight pixel art sprite', '', 'knight walk cycle'], pages: ['https://itch.example/knight', 'https://b.example/'],
+    })
+    expect(text(result).split('\n')[1]).toBe('Left out, as more than one search takes: "knight walk cycle", https://b.example/. Search for them in another call.')
+    expect(value(result)).toMatchObject({ queries: ['knight pixel art sprite'], pages: ['https://itch.example/knight'], leftOut: ['"knight walk cycle"', 'https://b.example/'] })
+    expect(current.searches).toEqual([{ query: 'knight pixel art sprite', maxResults: 8 }])
+    current.results.set('nothing at all', { sources: [], truncated: false })
+    const none = await callTool(current, 'reference_search', { queries: ['nothing at all', 'knight walk cycle'] })
+    expect(text(none)).toContain('"knight walk cycle". Search for them in another call.')
+  })
+
+  it('takes a query and a page under other names that can mean only them', async () => {
+    const current = await composed()
+    await knightWeb(current)
+    expect(value(await callTool(current, 'reference_search', { query: 'knight pixel art sprite' }))).toMatchObject({ queries: ['knight pixel art sprite'] })
+    expect(value(await callTool(current, 'reference_search', { url: 'https://itch.example/knight' }))).toMatchObject({ pages: ['https://itch.example/knight'] })
+  })
+
+  it('refuses calls without queries or pages, with too long a query, or with a page that is not a web address, before any search', async () => {
+    const current = await composed()
     const cases: [Record<string, unknown>, string][] = [
       [{}, 'Pass queries to search for, pages to take images from, or both.'],
-      [{ queries: ['  '] }, 'Each query must hold search words.'],
-      [{ queries: ['a', 'b', 'c'] }, 'Pass at most 2 queries.'],
+      [{ queries: ['  '], pages: [''] }, 'Pass queries to search for, pages to take images from, or both.'],
       [{ queries: ['a'.repeat(201)] }, 'Each query must be at most 200 characters.'],
-      [{ pages: ['https://a.example/', 'https://b.example/'] }, 'Pass at most 1 page.'],
       [{ pages: ['file:///etc/hosts'] }, 'The page file:///etc/hosts is not an http or https address.'],
     ]
     for (const [args, message] of cases) {
@@ -231,6 +250,21 @@ describe('reference_save', () => {
     const unknown = await callTool(current, 'reference_search', { pages: ['ffffffff#1'] })
     expect(unknown.isError).toBe(true)
     expect(text(unknown)).toContain('The page ffffffff#1 names no image of a recent reference_search')
+  })
+
+  it('takes the subject and the images under other names, and the references folder as part of the subject', async () => {
+    const current = await composed()
+    await knightWeb(current)
+    const named = await callTool(current, 'reference_save', { name: 'Knight', urls: ['https://itch.example/cover.png'] })
+    expect(value(named)).toMatchObject({ subject: 'Knight', folder: 'references/knight' })
+    const folder = await callTool(current, 'reference_save', { folder: 'references/knight', image: 'https://gifs.example/slash.gif' })
+    expect(value(folder)).toMatchObject({ subject: 'knight', folder: 'references/knight' })
+    for (const named of [join(current.work, 'references', 'squire'), 'res://references/squire/']) {
+      const place = await callTool(current, 'reference_save', { directory: named, images: ['https://itch.example/cover.png'] })
+      expect(value(place)).toMatchObject({ subject: 'squire', folder: 'references/squire' })
+    }
+    expect(text(await callTool(current, 'reference_save', { queries: ['knight'] })))
+      .toContain('missing required property "subject"; missing required property "images". reference_save has no argument queries.')
   })
 
   it('saves an image address no search found, under the address\'s file name', async () => {

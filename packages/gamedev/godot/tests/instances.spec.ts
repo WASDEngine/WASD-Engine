@@ -28,6 +28,11 @@ function instance(name: string, delayMs: number, env: Record<string, string> = {
 }
 
 posix('runInstances', () => {
+  it('gives the tools of other plugins the time limit of a call that may import the project first', async () => {
+    const c = await setup({ game: {}, config: { runSlotWaitMs: 1000, memoryWaitMs: 200, importTimeoutMs: 30, startTimeoutMs: 4 } })
+    expect(c.godot.limitAfterStart(60)).toBe(61_234)
+  })
+
   it('starts every instance headless after its own delay, with its own environment, and reports how each ended', async () => {
     const c = await setup({ game: { instance: { server: { stdout: 'WASD_TEST_STATS {"peers":1}\n' }, player1: { stderr: 'lost the server\n', exitCode: 3 } } } })
     const report = await c.godot.runInstances({

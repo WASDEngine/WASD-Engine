@@ -1,13 +1,15 @@
 /**
  * Owns the application worker of one MCP server process: it starts the worker
  * on the first call, runs calls one at a time, starts a fresh worker after the
- * previous one stopped, stops it when a caller asks, and makes sure a caller
- * learns when a stop it did not ask for lost the worker's state.
+ * previous one stopped, stops it when a caller asks, has a started worker load
+ * the state that an earlier one saved, and makes sure a caller learns when a
+ * stop it did not ask for lost the worker's state or a part of it.
  *
  * @module
  */
 
 import { abortError, assertDelay, describeExit, WorkerError, type JsonLineWorker, type WorkerExit } from './json-line-worker.ts'
+import { keepingFailure, type KeptState } from './kept-state.ts'
 import type { JsonObject, JsonValue } from './types.ts'
 
 /** What a caller is told when a worker stopped: the state it held is gone. */
@@ -62,6 +64,11 @@ export interface WorkerSupervisorOptions {
    * act on it as on a stop of its own worker. Omission means none.
    */
   readonly lost?: LostState | undefined
+  /**
+   * State that an earlier worker of the same caller saved before it stopped. The supervisor's first worker loads it
+   * before the call that started the worker runs; when it cannot, the state counts as lost by that stop. Omission means none.
+   */
+  readonly kept?: KeptState | undefined
 }
 
 /** Budget, deadline, and cancellation of one supervised call. */
@@ -87,8 +94,9 @@ export interface WorkerCallOptions {
    */
   readonly afterLostState?: AfterLostState | undefined
   /**
-   * Receives the notice of such a stop when this call, which declares `run`, is the one that tells the caller about it:
-   * as the call's request goes to the fresh worker. Omission drops the notice.
+   * Receives the notice of such a stop when this call, which declares `run`, is the one that tells the caller about it,
+   * and, whatever the call declares, the notice of a stop whose worker saved its state for this one: as the call's request
+   * goes to the fresh worker. Omission drops the notice.
    */
   readonly onLostState?: ((notice: string) => void) | undefined
 }
@@ -134,7 +142,9 @@ export function untilTurn(turn: Promise<void>, signal: AbortSignal): Promise<voi
  * out. Every `fail` call issued before the caller was told fails the same way,
  * also those queued behind a call that failed because the worker stopped, and
  * the `run` calls run in the fresh worker. A stop that a caller requests runs
- * in turn with the calls, and no call is told about it.
+ * in turn with the calls, and no call is told about it. After a stop whose
+ * worker saved its state, the next worker loads that state, every call runs,
+ * and the first one's `onLostState` gets the notice of what is there again.
  */
 export class WorkerSupervisor {
   private readonly startWorker: (signal: AbortSignal) => Promise<JsonLineWorker>
@@ -155,6 +165,10 @@ export class WorkerSupervisor {
   private issued = 0
   /** A stop that lost the worker's state and that calls still act on. */
   private lost: Lost | undefined
+  /** State of an earlier worker that the next worker loads. */
+  private kept: KeptState | undefined
+  /** What the current worker loaded of an earlier one's state, while no call has told the caller. */
+  private loaded: string | undefined
   /** Settles when every call issued so far has settled; it never rejects. */
   private tail: Promise<void> = Promise.resolve()
   /** Calls issued and not yet settled; a call that finds one waits for its turn. */
@@ -175,6 +189,7 @@ export class WorkerSupervisor {
     this.closeGraceMs = options.closeGraceMs
     this.onExit = options.onExit
     this.lost = options.lost === undefined ? undefined : { state: options.lost, toldAfter: Infinity }
+    this.kept = options.kept
   }
 
   /** Whether a started worker is running. */
@@ -192,6 +207,17 @@ export class WorkerSupervisor {
     const { state } = this.lost
     this.lost = undefined
     return state
+  }
+
+  /**
+   * Hand over a saved state that no worker has loaded, so that an owner who discards this supervisor can give it to the
+   * caller's next one.
+   * @returns the state, or `undefined` when there is none; the supervisor keeps no copy.
+   */
+  takeKeptState(): KeptState | undefined {
+    const { kept } = this
+    this.kept = undefined
+    return kept
   }
 
   /**
@@ -242,7 +268,7 @@ export class WorkerSupervisor {
 
   /**
    * Stop the worker at the caller's request, in turn after the calls issued before, and drop a stop that calls would
-   * act on; the next call starts a fresh worker and is not told that the state was lost.
+   * act on, with the state that its worker saved; the next call starts a fresh worker and is told nothing.
    * @param signal - cancels the wait for earlier calls; a stop that began finishes.
    * @returns whether a worker was running.
    * @throws WorkerError `WORKER_EXITED` after {@link WorkerSupervisor.close}. A cancellation rejects with the abort reason.
@@ -250,6 +276,8 @@ export class WorkerSupervisor {
   async stop(signal?: AbortSignal): Promise<boolean> {
     return await this.inTurn(signal, async () => {
       this.lost = undefined
+      this.loaded = undefined
+      await this.takeKeptState()?.discard()
       const worker = this.worker
       if (worker === undefined) return false
       this.worker = undefined
@@ -305,12 +333,13 @@ export class WorkerSupervisor {
   private async run(
     method: string, params: JsonObject, number: number, timeoutMs: number, options: WorkerCallOptions, signal: AbortSignal,
   ): Promise<JsonValue> {
-    const lost = this.untold(number)
-    if (lost !== undefined && options.afterLostState !== 'run') {
-      this.tell(lost)
-      throw lost.state.failure()
+    let lost = this.lostFor(number, options)
+    let { worker } = this
+    while (worker === undefined) {
+      worker = await this.launch(signal)
+      // A start that could not load a kept state records a stop that lost it, on which this call acts as well.
+      lost = this.lostFor(number, options)
     }
-    const worker = this.worker ?? await this.launch(signal)
     // An abort before dispatch leaves the worker untouched; only a dispatched request stops it.
     if (signal.aborted) throw abortError(signal)
     const { deadline } = options
@@ -322,6 +351,10 @@ export class WorkerSupervisor {
     if (lost?.toldAfter === Infinity) {
       this.tell(lost)
       options.onLostState?.(lost.state.notice())
+    }
+    if (this.loaded !== undefined) {
+      options.onLostState?.(this.loaded)
+      this.loaded = undefined
     }
     this.calling = true
     try {
@@ -342,6 +375,18 @@ export class WorkerSupervisor {
   }
 
   /**
+   * The recorded stop that call `number` acts on, if any.
+   * @throws WorkerError `WORKER_EXITED` for a call that does not declare `afterLostState: 'run'`, which tells the caller
+   *   about the stop.
+   */
+  private lostFor(number: number, options: WorkerCallOptions): Lost | undefined {
+    const lost = this.untold(number)
+    if (lost === undefined || options.afterLostState === 'run') return lost
+    this.tell(lost)
+    throw lost.state.failure()
+  }
+
+  /**
    * The recorded stop when call `number` was issued before a call told the caller about it; a stop that every such
    * call has passed is forgotten.
    */
@@ -357,13 +402,19 @@ export class WorkerSupervisor {
     lost.toldAfter = Math.min(lost.toldAfter, this.issued)
   }
 
-  private async launch(signal: AbortSignal): Promise<JsonLineWorker> {
+  /**
+   * Start a worker and have it load the state kept for it, if any.
+   * @returns the worker, or `undefined` when it could not load the state, which is then lost; the worker has stopped.
+   */
+  private async launch(signal: AbortSignal): Promise<JsonLineWorker | undefined> {
     const worker = await this.startWorker(signal)
     if (this.lifetime.signal.aborted) {
       // The start finished after close() began: nobody owns this worker anymore.
       await worker.close(this.closeGraceMs)
       throw abortError(this.lifetime.signal)
     }
+    this.loaded = undefined
+    if (this.kept !== undefined && !await this.load(worker, this.kept, signal)) return undefined
     this.worker = worker
     void worker.exited.then((exit) => {
       // The supervisor retired this worker itself.
@@ -376,6 +427,28 @@ export class WorkerSupervisor {
       this.lose(worker, exit)
     })
     return worker
+  }
+
+  /**
+   * Have a worker that just started load `kept`. A worker that cannot is stopped, and the state is lost; a cancelled
+   * load stops the worker as well and leaves the state to the next one.
+   * @returns whether the worker holds the state.
+   */
+  private async load(worker: JsonLineWorker, kept: KeptState, signal: AbortSignal): Promise<boolean> {
+    let holds = true
+    try {
+      this.loaded = `${kept.stop}. ${await kept.load(worker, signal)}`
+    } catch (error) {
+      await worker.close(this.closeGraceMs)
+      if (signal.aborted) throw abortError(signal)
+      this.lost = {
+        state: new LostState(`${kept.stop}, and the state that it saved first could not be loaded (${keepingFailure(error)})`), toldAfter: Infinity,
+      }
+      holds = false
+    }
+    this.kept = undefined
+    await kept.discard()
+    return holds
   }
 
   /**

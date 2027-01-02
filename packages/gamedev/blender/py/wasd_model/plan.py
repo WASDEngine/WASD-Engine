@@ -412,9 +412,10 @@ def _linear(c):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
-def parse_color(value, what):
-    """Linear (r, g, b) from 0 to 1 from three or four numbers of linear light, or from an sRGB hex string such as
-    '#5b6470' (the form of a design's palette); a ValueError that names ``what`` otherwise."""
+def parse_color(value, what, most=1.0):
+    """Linear (r, g, b) from 0 to ``most`` from three or four numbers of linear light, from an sRGB hex string such as
+    '#5b6470' (the form of a design's palette), or from whole numbers up to 255, which are sRGB too; a ValueError that
+    names ``what`` otherwise. Whole numbers below 16 are refused, since (2, 1, 0) may be meant as bright light."""
     if isinstance(value, str):
         text = value.strip().lstrip('#')
         if len(text) == 3:
@@ -432,8 +433,10 @@ def parse_color(value, what):
         raise ValueError(f'{what}: a color channel is not a finite number; got {value!r}')
     if min(values[:3]) < 0:
         raise ValueError(f'{what}: a color channel is below 0; got {value!r}')
-    if max(values[:3]) > 1:
-        raise ValueError(f"{what}: color channels go from 0 to 1; got {value!r}: divide 0-255 values by 255 (that "
+    if max(values[:3]) > most:
+        if 16 <= max(values[:3]) <= 255 and all(v.is_integer() for v in values[:3]):
+            return tuple(_linear(v / 255.0) for v in values[:3])
+        raise ValueError(f"{what}: color channels go from 0 to {most:g}; got {value!r}: divide 0-255 values by 255 (that "
                          "gives sRGB, which is lighter than linear), or give the hex string '#rrggbb'")
     return values[:3]
 

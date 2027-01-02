@@ -1,17 +1,17 @@
 /**
  * The image tool for agents connected through WASD Engine's MCP server: the Session's own tool definition, which needs
- * no Session, with every file and folder named by absolute path, and the picture of a set or a single image's preview
- * sent as image bytes after the text. The images are charged to the account WASD Engine is signed in to, like the
- * Session's own calls.
+ * no Session, with every file and folder named by absolute path or from the agent's game project, and the picture of a
+ * set or a single image's preview sent as image bytes after the text. The images are charged to the account WASD Engine
+ * is signed in to, like the Session's own calls.
  * @module @deepseek-ai/dsh-image-generation/src/mcp
  */
-import { isAbsolute } from 'node:path'
-import type { GameMcpContent, GameMcpProvider, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
+import type { GameMcpContent, GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
+import { projectPaths, setCallPaths } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { IMAGE_ERROR, ImageGenerationError } from './errors.ts'
+import { refusal } from './errors.ts'
 import type { ShownImage } from './run.ts'
 import type { ParameterTexts } from './spec.ts'
-import { imageToolDefinitions, type ImageToolHost, type ImageToolSurface } from './tools.ts'
+import { IMAGE_ARGUMENT_NAMES, imageToolDefinitions, type ImageToolHost, type ImageToolSurface } from './tools.ts'
 
 /**
  * How connected agents use the image tool, read right before they use it. Like the tool's description, it leaves out
@@ -27,7 +27,7 @@ export const MCP_INSTRUCTIONS = 'image_generate makes images for the user\'s gam
   + 'else a new one from asset_sheet. An image that could not be made is listed with its reason. Use a script of your own, such '
   + 'as one with Pillow, only for edits the tool does not do, such as an outline or a glow on every image.'
 
-/** How the parameters that name files read to connected agents: absolute paths, which `prepare` checks. */
+/** How the parameters that name files read to connected agents: absolute paths, to which `prepare` completes others. */
 const MCP_TEXTS: ParameterTexts = {
   path: 'For a single image: absolute path of the file to write, such as <game project>/art/items/potion.png.',
   images: 'Absolute paths of existing images, or of a folder to send every image in it, such as <game project>/references/icons.',
@@ -40,36 +40,11 @@ const MCP_TEXTS: ParameterTexts = {
 /** The picture of each call, waiting for the call's result. */
 type ShownImages = WeakMap<ToolRunContext, ShownImage>
 
-/** Whether a value is an absolute path. */
-function absolute(value: unknown): boolean {
-  return typeof value === 'string' && isAbsolute(value)
-}
+/** The arguments of a call, and of its items, that hold paths besides the images to write: the set's picture, and what to work from. */
+const OTHER_PATHS = ['sheet', 'images'] as const
 
-/** Whether a value is absent or a list of absolute paths. */
-function absolutePaths(value: unknown): boolean {
-  return value === undefined || (Array.isArray(value) && value.every(absolute))
-}
-
-/**
- * The refusal of a call that names a file or folder by a relative path where it must be absolute.
- * @param args - the agent's arguments.
- * @returns the refusal, or undefined when every path is absolute where it must be.
- */
-function relativePathRefusal(args: JsonObject): string | undefined {
-  for (const name of ['folder', 'path', 'sheet'] as const) {
-    if (args[name] !== undefined && !absolute(args[name])) return `${name} must be an absolute path.`
-  }
-  if (!absolutePaths(args.images)) return 'images must be absolute paths.'
-  const items = Array.isArray(args.items) ? args.items : []
-  for (const [index, item] of items.entries()) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
-    if (args.folder === undefined && item.path !== undefined && !absolute(item.path)) {
-      return `items[${String(index)}].path must be an absolute path when folder is not passed.`
-    }
-    if (!absolutePaths(item.images)) return `items[${String(index)}].images must be absolute paths.`
-  }
-  return undefined
-}
+/** Those of them whose files the call only reads. */
+const READ_PATHS = ['images'] as const
 
 /**
  * The surface of connected agents: each call's picture waits for its result, which sends it after the text.
@@ -97,12 +72,12 @@ function mcpTool(definition: ToolDefinition, shown: ShownImages): GameMcpTool {
   return {
     name: definition.name,
     definition,
+    otherNames: IMAGE_ARGUMENT_NAMES,
     readOnly: false,
-    prepare(args) {
-      const refusal = relativePathRefusal(args)
-      if (refusal !== undefined) return Promise.reject(new ImageGenerationError(`${refusal} Nothing was made.`, IMAGE_ERROR.refused))
-      return Promise.resolve({ args })
-    },
+    prepare: (args, call) => new Promise((resolve) => {
+      const paths = setCallPaths(args, OTHER_PATHS, READ_PATHS)
+      resolve({ args: projectPaths(args, paths, call.projects, message => refusal(`${message} Nothing was made.`)) })
+    }),
     content(value, args, exec) {
       const text = definition.output.render(args, value).flatMap((block): GameMcpContent[] => block.type === 'text' ? [{ type: 'text', text: block.text }] : [])
       const image = shown.get(exec)

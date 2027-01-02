@@ -70,15 +70,26 @@ export interface AppMcpConfig {
   /** Milliseconds between two checks of the memory available while a start waits for it. */
   memoryRecheckMs: number
   /**
-   * Milliseconds without a call after which a Session's worker stops and its state is lost; the Session's next calls
-   * of tools that need none of that state run in a fresh worker, and the others fail without running until it is told.
+   * Milliseconds without a call after which a Session's worker stops. An application that can save its workers' state
+   * saves it first, and the Session's next call finds it in a fresh worker. Otherwise it is lost: the Session's next
+   * calls of tools that need none of that state run in a fresh worker, and the others fail without running until it is told.
    */
   workerIdleTimeoutMs: number
   /**
    * Milliseconds without a call after which a call of another Session that waits for a worker may take a Session's
-   * worker, which stops, and its state is lost.
+   * worker, which stops as after `workerIdleTimeoutMs`.
    */
   workerReclaimIdleMs: number
+  /**
+   * Most bytes under `dataRoot` of the states that stopped workers saved, which wait for their Sessions' next calls;
+   * beyond them the oldest are deleted, and so lost. 0 keeps none.
+   */
+  keptStateMaxBytes: number
+  /**
+   * Milliseconds that a worker may take to save its state before it stops, and a new worker to load it, before the
+   * state counts as lost; a call of another Session that waits for the worker's place waits for the save.
+   */
+  keptStateTimeoutMs: number
 }
 
 /** Validates the shared fields when the plugin loads. */
@@ -95,6 +106,8 @@ export const AppMcpConfig: z<Partial<AppMcpConfig>, AppMcpConfig> = z.object({
   memoryRecheckMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(1000),
   workerIdleTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(1_800_000),
   workerReclaimIdleMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(120_000),
+  keptStateMaxBytes: z.natural().default(4 * 1024 ** 3),
+  keptStateTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(60_000),
 })
 
 export { lowMemoryMessage, memoryShortage, nodeMachine, processLimit } from './machine.ts'
@@ -108,9 +121,10 @@ export { JsonLineWorker, WorkerError, abortError, signalProcessGroup } from './j
 export type {
   JsonLineWorkerSpec, WorkerErrorCode, WorkerErrorDetails, WorkerExit, WorkerReady, WorkerRequestOptions,
 } from './json-line-worker.ts'
+export type { KeptState, KeptStateOwner, SavedState, StateKeeping, WorkerRequest } from './kept-state.ts'
 export { LostState, WorkerSupervisor, untilTurn } from './supervisor.ts'
 export { SHARED_SCOPE, WorkerPool } from './pool.ts'
-export type { AppWorkerScope, WorkerPoolFiles, WorkerPoolOptions } from './pool.ts'
+export type { AppWorkerScope, KeepStateOptions, WorkerPoolFiles, WorkerPoolOptions } from './pool.ts'
 export { FAILURE_CODE_META_KEY, SCRIPT_ERROR } from './failure-code.ts'
 export { SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY, sessionOf } from './session-scope.ts'
 export type { AfterLostState, WorkerCallOptions, WorkerSupervisorOptions } from './supervisor.ts'
@@ -120,7 +134,7 @@ export { runAppMcpServer } from './app-server.ts'
 export type { AppMcpServerDefinition, AppWorkerDependencies, AppWorkers } from './app-server.ts'
 export { registerAppMcpServer } from './register.ts'
 export type { AppMcpServerRegistration } from './register.ts'
-export type { AppGameMcpIdentity } from './game-mcp.ts'
+export type { AppGameMcpIdentity, AppPathArguments } from './game-mcp.ts'
 export type { AppToolCall, AppToolMaker, AppToolMakers } from './makers.ts'
 export type { AppToolsReady } from './ready.ts'
 export { registerAppMcpPlugin } from './plugin.ts'
@@ -138,7 +152,7 @@ export type {
   RuntimeInstallFailures, RuntimeKind, RuntimeUnpackHost, ShippedRuntime, ShippedRuntimeHost,
 } from './shipped-runtime.ts'
 export {
-  WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser, withSetupNotes,
+  WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser, timeoutSecondsArgument, withSetupNotes,
 } from './tools.ts'
 export type { AppToolDependencies, ExecutePythonText } from './tools.ts'
 export type { JsonObject, JsonValue } from './types.ts'

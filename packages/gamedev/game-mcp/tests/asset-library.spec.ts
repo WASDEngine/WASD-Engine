@@ -5,13 +5,13 @@
  * and ambientCG specs run the same code through their tools; these cases pin what each helper does by itself.
  */
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import {
   AssetLibraryClient, AssetLibraryHttp, AssetLibraryRequestError, downloadFolders, saveBody, savedCounts, shownPreview, writeAssetFiles,
-  WRITTEN_FILES_SCHEMA, type AssetFileWrite, type PreviewImage, type PreviewSurface,
+  WRITTEN_FILES_SCHEMA, type AssetFileWrite, type AssetLibraryHttpOptions, type PreviewImage, type PreviewSurface,
 } from '../src/kit.ts'
 
 const signal = new AbortController().signal
@@ -43,7 +43,9 @@ async function temporaryFolder(): Promise<string> {
   return folder
 }
 
-function http(library: string, answer: (url: string) => Response): { readonly client: AssetLibraryHttp; readonly fetched: string[] } {
+function http(
+  library: string, answer: (url: string) => Response | Error, wait: AssetLibraryHttpOptions['wait'] = () => Promise.resolve(),
+): { readonly client: AssetLibraryHttp; readonly fetched: string[] } {
   const fetched: string[] = []
   const client = new AssetLibraryHttp({
     library,
@@ -53,8 +55,10 @@ function http(library: string, answer: (url: string) => Response): { readonly cl
     fetch: (input) => {
       const url = input instanceof Request ? input.url : input.toString()
       fetched.push(url)
-      return Promise.resolve(answer(url))
+      const answered = answer(url)
+      return answered instanceof Error ? Promise.reject(answered) : Promise.resolve(answered)
     },
+    wait,
     errors,
   })
   return { client, fetched }
@@ -81,6 +85,37 @@ describe('AssetLibraryHttp', () => {
     await expect(loop.client.request(new URL('https://library.example/0'), '*/*', 'the file', signal)).rejects.toMatchObject(
       refusedRequest(302, 'Poly Haven redirected the file more than 5 times.'))
     expect(loop.fetched).toHaveLength(6)
+  })
+
+  it('sends a request once more after a wait when it does not arrive or the server answers 5xx, and no other', async () => {
+    const reset = new TypeError('fetch failed', { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) })
+    const waits: number[] = []
+    const wait = async (milliseconds: number): Promise<void> => { waits.push(milliseconds) }
+    const url = new URL('https://library.example/list')
+    const answers = (...given: ReadonlyArray<Response | Error>): { readonly client: AssetLibraryHttp; readonly fetched: string[] } => {
+      const left = [...given]
+      return http('Poly Haven', () => left.shift() ?? new Error('one request too many'), wait)
+    }
+    for (const failed of [reset, new Response('busy', { status: 508 })]) {
+      const again = answers(failed, Response.json(['rock']))
+      expect(await again.client.json(url, 'the list', signal)).toEqual(['rock'])
+    }
+    expect(waits).toEqual([3000, 3000])
+    await expect(answers(reset, reset).client.request(url, '*/*', 'the list', signal)).rejects.toMatchObject(
+      refusedRequest(0, 'Could not reach Poly Haven at library.example for the list: fetch failed: read ECONNRESET'))
+    await expect(answers(reset, new Response(null, { status: 502 })).client.request(url, '*/*', 'the list', signal)).rejects.toMatchObject(
+      refusedRequest(502, 'Poly Haven answered HTTP 502 for the list.'))
+    expect(waits).toHaveLength(4)
+    for (const status of [404, 429]) {
+      const once = answers(new Response(null, { status }))
+      await expect(once.client.request(url, '*/*', 'the list', signal)).rejects.toMatchObject({ cause: { status } })
+      expect(once.fetched).toHaveLength(1)
+    }
+    const controller = new AbortController()
+    const cancelled = new Error('cancelled by the test')
+    const stopped = http('Poly Haven', () => { controller.abort(cancelled); return reset }, wait)
+    await expect(stopped.client.request(url, '*/*', 'the list', controller.signal)).rejects.toBe(cancelled)
+    expect([stopped.fetched.length, waits.length]).toEqual([1, 4])
   })
 
   it('refuses a redirect to an address that is not a URL with a request error that says nothing was saved', async () => {
@@ -151,6 +186,7 @@ describe('AssetLibraryClient', () => {
         if (url.endsWith('/gone.zip')) return Promise.resolve(new Response(null, { status: 404 }))
         return Promise.resolve(new Response(url.endsWith('.zip') ? 'zip' : '{"rock":1}'))
       },
+      wait: () => Promise.resolve(),
       errors,
     })
     return { client, fetched }
@@ -247,6 +283,9 @@ describe('downloadFolders', () => {
     expect(await folder(absolute, 'assets/library/rock', { signal })).toBe(absolute)
     expect(await folder('art/rock', 'assets/library/rock', { agent: 'a', signal })).toBe(join(work, 'a', 'art', 'rock'))
     expect(await folder(undefined, join('assets', 'library', 'rock'), { agent: 'a', signal })).toBe(join(work, 'a', 'assets', 'library', 'rock'))
+    expect(await folder('~/textures', 'assets/library/rock', { agent: 'a', signal })).toBe(join(homedir(), 'textures'))
+    await expect(folder('res://textures', 'assets/library/rock', { agent: 'a', signal })).rejects.toMatchObject(
+      { kind: 'argument', message: 'WASD Engine cannot tell which folder res://textures starts from. Pass its absolute path.' })
     await expect(folder(undefined, 'assets/library/rock', { signal })).rejects.toMatchObject({ kind: 'argument', message: 'Pass directory as an absolute path.' })
     await expect(folder('//host/share/textures', 'assets/library/rock', { agent: 'a', signal })).rejects.toMatchObject(
       { kind: 'argument', message: '//host/share/textures is a network path; pass a folder on this computer.' })

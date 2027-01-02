@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-polyhaven/src/api
  */
 import { z } from 'zod'
-import { AssetLibraryClient } from '@deepseek-ai/dsh-game-mcp/kit'
+import { AssetLibraryClient, type AssetLibraryClientOptions } from '@deepseek-ai/dsh-game-mcp/kit'
 import { POLYHAVEN_ERRORS, PolyHavenError, requestStatus } from './errors.ts'
 import type { PolyHavenAsset, PolyHavenAssetKind, PolyHavenFile, PolyHavenFileEntry, PolyHavenFileTree } from './types.ts'
 
@@ -47,6 +47,8 @@ export interface PolyHavenApiOptions {
   readonly catalogMaxAgeMs: number
   /** The fetch implementation. */
   readonly fetch: typeof fetch
+  /** Waits before a request goes out again that did not reach the library or that its server failed. */
+  readonly wait: AssetLibraryClientOptions['wait']
   /** Milliseconds since the epoch. */
   readonly now: () => number
 }
@@ -137,7 +139,8 @@ export class PolyHavenApi extends AssetLibraryClient {
   private cached: { readonly assets: ReadonlyMap<string, PolyHavenAsset>; readonly fetchedAt: number } | undefined
 
   /**
-   * @param options - the API's URL, the user agent, the cache lifetime, and the fetch implementation.
+   * @param options - the API's URL, the user agent, the cache lifetime, the fetch implementation, and the wait before a
+   * request goes out again.
    */
   constructor(private readonly options: PolyHavenApiOptions) {
     super({
@@ -146,6 +149,7 @@ export class PolyHavenApi extends AssetLibraryClient {
       domains: POLY_HAVEN_DOMAINS,
       userAgent: options.userAgent,
       fetch: options.fetch,
+      wait: options.wait,
       downloads: 'the file',
       errors: POLYHAVEN_ERRORS,
     })
@@ -184,7 +188,7 @@ export class PolyHavenApi extends AssetLibraryClient {
    * @param kind - the only asset kind to rank; undefined for all.
    * @param signal - cancellation.
    * @returns the ids of every matching asset, most relevant first; undefined when the API cannot rank this query now
-   * (HTTP 503), in which case the caller ranks by keywords itself.
+   * (unreachable, or HTTP 5xx), in which case the caller ranks by keywords itself.
    * @throws PolyHavenError `POLYHAVEN_REQUEST_FAILED` for every other failure.
    */
   async search(query: string, kind: PolyHavenAssetKind | undefined, signal: AbortSignal): Promise<readonly string[] | undefined> {
@@ -196,7 +200,8 @@ export class PolyHavenApi extends AssetLibraryClient {
       if (!parsed.success) throw new PolyHavenError('Poly Haven sent search results in an unknown format.', 'POLYHAVEN_REQUEST_FAILED')
       return parsed.data.results.map(result => result.slug)
     } catch (error) {
-      if (requestStatus(error) === 503) return undefined
+      const status = requestStatus(error)
+      if (status === 0 || (status !== undefined && status >= 500)) return undefined
       throw error
     }
   }

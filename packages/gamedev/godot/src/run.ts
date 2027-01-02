@@ -19,6 +19,7 @@ import type { SubprocessHandle, SubprocessOutputReader, SubprocessRuntime, Subpr
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { AudioReply } from './audio.ts'
+import { describeTimeout } from './command.ts'
 import type { GameEngineLaunch } from './engines.ts'
 import { GODOT_ERROR } from './errors.ts'
 import { importFailure, type GodotImportOutcome, type ProjectImports } from './imports.ts'
@@ -128,6 +129,8 @@ export interface GodotRunSpec {
   readonly importBeforeRun: boolean
   /** Import step deadline. */
   readonly importTimeoutMs: number
+  /** Longest time in which the import step may print nothing. */
+  readonly importSilenceMs: number
   /** Deadline from launch to the harness handshake. */
   readonly startTimeoutMs: number
   /**
@@ -1127,20 +1130,23 @@ export class GodotRun {
   }
 
   /**
-   * Evaluate a Godot Expression.
+   * Evaluate a GDScript expression, in which names without a base are those of the node. The game stops an expression
+   * that awaits once `timeoutMs` of real time passed or `signal` aborted.
    * @param expression - expression source.
    * @param node - node path of the base instance; the current scene when undefined.
+   * @param timeoutMs - real time the answer waits for an expression that awaits.
    * @param signal - cancellation.
    * @returns the value as JSON and its Godot type name.
    */
-  async evaluate(expression: string, node: string | undefined, signal: AbortSignal): Promise<EvalReply> {
-    return EvalReply.parse((await this.send('eval', { expression, ...node === undefined ? {} : { node } }, { signal, bounded: true })).result)
+  async evaluate(expression: string, node: string | undefined, timeoutMs: number, signal: AbortSignal): Promise<EvalReply> {
+    const params = { expression, timeoutMs, stoppable: true, ...node === undefined ? {} : { node } }
+    return EvalReply.parse((await this.send('eval', params, { signal, bounded: false })).result)
   }
 
   /**
-   * Run GDScript code as the body of a function in the game: it may use lambdas, the engine singletons, the autoloads,
-   * and `await`. The game answers with the value the code returns, or with its compile or script errors, or once
-   * `timeoutMs` of real time passed while the code awaits.
+   * Run GDScript code as the body of a function in the game: it may declare functions of its own and use lambdas, the
+   * engine singletons, the autoloads, and `await`. The game answers with the value the code returns, or with its compile
+   * or script errors, or once `timeoutMs` of real time passed while the code awaits.
    * @param code - function body; a single expression returns its value.
    * @param node - node path of the object the code names `node`; the current scene when undefined.
    * @param timeoutMs - real time the answer waits for code that awaits.
@@ -1253,6 +1259,7 @@ export class GodotRun {
         projectDir: this.spec.project.dir,
         hostPid: this.spec.hostPid,
         timeoutMs: this.spec.importTimeoutMs,
+        silenceMs: this.spec.importSilenceMs,
         graceMs: this.spec.stopGraceMs,
         outputBytes: this.spec.outputBytes,
         signal,
@@ -1273,8 +1280,9 @@ export class GodotRun {
     for (const line of lines) this.append('import', line)
     if (lines.length > 0) this.emit({ type: 'logs' })
     if (outcome.timedOut) {
-      throw new StartupFailure(`The Godot import step did not finish within ${formatSeconds(this.spec.importTimeoutMs)}. `
-        + `${describeEditorStall(outcome.stdout, outcome.silentMs)} The godot plugin's importTimeoutMs setting sets the time limit.`)
+      throw new StartupFailure(`The Godot import step ${describeTimeout(outcome, this.spec.importTimeoutMs)}. `
+        + `${describeEditorStall(outcome.stdout, outcome.stalled ? undefined : outcome.silentMs)} The files that it imported are kept, so the next `
+        + `start goes on with the others. The godot plugin's ${outcome.stalled ? 'importSilenceMs' : 'importTimeoutMs'} setting sets the time limit.`)
     }
     signal.throwIfAborted()
   }

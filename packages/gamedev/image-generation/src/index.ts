@@ -24,6 +24,7 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import { ImageApi, waitingFetch } from './api.ts'
 import { ImageDataFolder } from './data.ts'
 import { drawImage } from './draw.ts'
+import { refusal } from './errors.ts'
 import { imageMcpProvider } from './mcp.ts'
 import { FINISH_MARGIN_MS } from './run.ts'
 import type { ParameterTexts } from './spec.ts'
@@ -162,7 +163,7 @@ export function apply(ctx: Context, config: Config): void {
     data,
     maxItems: config.maxItems,
     sheetEnlargeEdge: config.sheetEnlargeEdge,
-    file: sessionFiles(ctx),
+    file: sessionFiles(ctx, refusal),
   }
   offerTools(ctx, {
     on: () => config.enabled.get(),

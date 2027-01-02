@@ -12,7 +12,7 @@ import type { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { textBlocks } from '@deepseek-ai/dsh-game-mcp/kit'
+import { OUTPUT_PATH_NAMES, setCallNames, takesOtherForms, textBlocks, type ArgumentNames } from '@deepseek-ai/dsh-game-mcp/kit'
 import { codeOf, IMAGE_ERROR, ImageGenerationError } from './errors.ts'
 import { IMAGE_VALUE_SCHEMA, imageResultMeta, renderImageValue, type ImageValue } from './result.ts'
 import { makeImages, reserveCall, type RunHost, type ShownImage } from './run.ts'
@@ -112,6 +112,20 @@ function pictureBlocks(picture: ImageValue['picture']): ImageBlock[] {
   return [{ type: 'image', attachment: { ...picture, attachmentId: brandString<AttachmentId>(picture.attachmentId) } }]
 }
 
+/** What agents also call what an image shows, and the images to work from. */
+const DESCRIPTION_NAMES = ['description', 'text']
+const REFERENCE_NAMES = ['references', 'reference_images', 'input_images', 'image']
+
+/** What agents also call the arguments of the tool, and the fields of its items. */
+export const IMAGE_ARGUMENT_NAMES: ArgumentNames = setCallNames({
+  'items.path': OUTPUT_PATH_NAMES,
+  'items.prompt': DESCRIPTION_NAMES,
+  'items.images': REFERENCE_NAMES,
+  prompt: DESCRIPTION_NAMES,
+  path: OUTPUT_PATH_NAMES,
+  images: REFERENCE_NAMES,
+})
+
 /**
  * Build the image tool definitions.
  * @param host - plugin operations and limits the tool uses.
@@ -129,7 +143,7 @@ export function imageToolDefinitions(host: ImageToolHost, surface: ImageToolSurf
     sheetEnlargeEdge: host.sheetEnlargeEdge,
     file: (requested, exec) => host.file(requested, exec),
   }
-  return [defineTool({
+  return [takesOtherForms(defineTool({
     name: 'image_generate',
     description: description(atOnce),
     parameters: imageParameters(surface.texts, host.maxItems),
@@ -141,11 +155,10 @@ export function imageToolDefinitions(host: ImageToolHost, surface: ImageToolSurf
     timeoutMs: host.batchTimeoutMs,
     isConcurrencySafe: () => true,
     presentCall: (args) => {
-      const count = args.items?.length
-      const title = count === undefined
-        ? args.path ?? 'image'
-        : `${String(count)} ${count === 1 ? 'image' : 'images'}${args.folder === undefined ? '' : ` in ${args.folder}`}`
-      return { card: 'generic', kind: 'edit', title }
+      const count = args.items?.length ?? 0
+      const images = `${String(count)} ${count === 1 ? 'image' : 'images'}`
+      const folder = args.folder === undefined ? '' : ` in ${args.folder}`
+      return { card: 'generic', kind: 'edit', title: count === 0 ? args.path ?? 'image' : `${images}${folder}` }
     },
     async execute(args, exec) {
       const clock = { started: performance.now(), at: new Date() }
@@ -163,5 +176,5 @@ export function imageToolDefinitions(host: ImageToolHost, surface: ImageToolSurf
       const picture = sees && made.image !== undefined ? await keepPicture(surface, exec, made.image) : undefined
       return { ...made.value, ...nudge ? { nudge: atOnce } : {}, ...picture === undefined ? {} : { picture } }
     },
-  })]
+  }), IMAGE_ARGUMENT_NAMES)]
 }

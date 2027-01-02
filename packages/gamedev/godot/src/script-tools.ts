@@ -6,7 +6,7 @@ import { MAX_FIXED_FPS } from './launch.ts'
 import { describeRunFolder, formatEngineIssue, formatScriptRuns, issueValue, runValue } from './run-text.ts'
 import { DEFAULT_SCRIPT_SECONDS, MAX_SCRIPT_CALL_SECONDS, MAX_SCRIPT_RUNS, MAX_SCRIPT_SECONDS, OUTPUT_DIR_VARIABLE } from './script.ts'
 import { ScriptLines } from './log-report.ts'
-import { DIGEST_SCHEMA, INTEGER, invoke, STRING } from './tool-parts.ts'
+import { DIGEST_SCHEMA, INTEGER, invoke, limitAfterStart, STRING } from './tool-parts.ts'
 import { clip, formatDigest, MESSAGE_CHARS, textResult } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
 
@@ -93,6 +93,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
             projectDir: STRING,
             checked: INTEGER,
             total: INTEGER,
+            leftOut: { type: 'array', items: { type: 'string' }, description: 'Why paths of the call were not checked.' },
             note: { type: 'string' },
             importWarning: { type: 'string' },
             files: {
@@ -129,7 +130,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
           const lines = value.files.length === 0
             ? [`Checked ${scope} scripts in ${value.projectDir}: no errors.`]
             : describeCheckProblems(scope, value.projectDir, value.files)
-          const notes = [value.note, value.importWarning].filter(note => note !== undefined)
+          const notes = [...value.leftOut ?? [], value.note, value.importWarning].filter(note => note !== undefined)
           return textResult([...notes, ...lines].join('\n'), formatDigest(value))
         },
       },
@@ -153,6 +154,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
             projectDir: report.projectDir,
             checked: report.scripts.length,
             total: report.total,
+            ...report.leftOut === undefined ? {} : { leftOut: [...report.leftOut] },
             ...report.note === undefined ? {} : { note: report.note },
             ...report.importWarning === undefined ? {} : { importWarning: report.importWarning },
             files,
@@ -267,7 +269,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
           return textResult(note, lines.join('\n'), formatDigest(value))
         },
       },
-      timeoutMs: (MAX_SCRIPT_CALL_SECONDS + 600) * 1000,
+      timeoutMs: limitAfterStart(host, MAX_SCRIPT_CALL_SECONDS),
       async execute(args, exec) {
         return invoke(host, exec, async (agent) => {
           const report = await host.script(agent, {

@@ -30,7 +30,7 @@ import { provideMakeCharacter } from './make-character.ts'
 import { provideMakeHuman } from './make-human.ts'
 import { WASD_MODEL_REFERENCE } from './model-reference.ts'
 import { MODEL_UPLOADS_FOLDER, ModelMakers, ModelUploader, signInAccess } from './model-uploads.ts'
-import { PATH_ARGUMENTS } from './paths.ts'
+import { PATH_ARGUMENTS, READ_PATH_ARGUMENTS } from './paths.ts'
 import { bpyRuntime, keepRuntimeUsed, waitForBlender } from './runtime.ts'
 import { ScriptRuns } from './script-runs.ts'
 import type { BlenderBackend } from './types.ts'
@@ -330,6 +330,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     ready,
     pathArguments: PATH_ARGUMENTS,
+    readPathArguments: READ_PATH_ARGUMENTS,
     ...config.modelUploads ? { makers: { tools: ['build_models'], called: (call) => { makers.called(call) } } } : {},
   })
   setUpRuntime(ctx, config, runtime)

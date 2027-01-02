@@ -211,10 +211,12 @@ posix('godot_run and godot_stop', () => {
  * reads the frames, uploads the video, and answers with a sheet when asked for one.
  * @param c - the composition.
  * @param asked - receives the sheet frames of each encode request.
+ * @param lengths - receives the frames that each recording asks for.
  * @returns a function that removes the stand-ins.
  */
-function mockRecording(c: Composition, asked: number[] = []): () => void {
-  const start = vi.spyOn(GodotRun.prototype, 'startRecording').mockImplementation(async (recording, _params, sink) => {
+function mockRecording(c: Composition, asked: number[] = [], lengths: (number | undefined)[] = []): () => void {
+  const start = vi.spyOn(GodotRun.prototype, 'startRecording').mockImplementation(async (recording, { frames }, sink) => {
+    lengths.push(frames)
     sink.frame({ recording, index: 0, timeMs: 0, width: 64, height: 36, image: Buffer.from('JPEG-BYTES') })
   })
   const stop = vi.spyOn(GodotRun.prototype, 'stopRecording').mockImplementation(async recording => ({ recording, frames: 1, skipped: 0, seconds: 0.5, width: 64, height: 36 }))
@@ -417,6 +419,19 @@ posix('observing the game', () => {
       expect(result.content.some(block => block.type === 'image')).toBe(sheet)
       expect(text(result).includes('You receive no images in this Session, so this result leaves the sheet of frames out; the saved video holds them.')).toBe(!sheet)
       expect(await readFile(value(result).path as string, 'utf8')).toBe('video')
+    } finally {
+      restore()
+    }
+  })
+
+  it('records the longest video for a call that asks for a longer one', async () => {
+    const c = await setup()
+    await callTool(c, 'godot_run', { engine_args: ['--fixed-fps', '30'] })
+    const frames: (number | undefined)[] = []
+    const restore = mockRecording(c, [], frames)
+    try {
+      await callTool(c, 'godot_record', { seconds: 600, sheet_frames: 0 })
+      expect(frames).toEqual([120 * 30])
     } finally {
       restore()
     }
@@ -1297,6 +1312,12 @@ posix('godot_check', () => {
     expect(value(await callTool(c, 'godot_check', { paths: ['res://levels/one.gd'] }))).toMatchObject({ checked: 1, files: [] })
     const nothing = await callTool(c, 'godot_check', { paths: ['res://levels/../levels/notes.txt'] })
     expect(text(nothing)).toContain('is not a .gd script.')
+    const some = await callTool(c, 'godot_check', { paths: ['res://levels/notes.txt', 'res://player.gd', 'res://old.gd'] })
+    expect(some.isError).toBe(false)
+    expect(text(some)).toBe([
+      'res://levels/notes.txt is not a .gd script.', `res://old.gd does not exist in the project ${c.project}.`,
+      `Checked 1 scripts in ${c.project}: no errors.`,
+    ].join('\n'))
   })
 
   it.each([

@@ -136,19 +136,62 @@ describe('the image tool over WASD Engine\'s MCP server', () => {
     expect((await client.callTool(call)).isError ?? false).toBe(false)
   }, TIMEOUT)
 
-  it('refuses relative paths, and every call while WASD Engine is signed out', async () => {
+  it('starts relative paths from the game project that holds the call\'s absolute ones', async () => {
+    const { client, api, work } = await connected()
+    const game = join(work, 'game')
+    await mkdir(join(game, 'references'), { recursive: true })
+    await writeFile(join(game, 'project.godot'), '')
+    await writeFile(join(game, 'references', 'hero.png'), await solidImage(16, 16))
+    const made = await client.callTool({
+      name: 'image_generate',
+      arguments: { folder: join(game, 'icons'), images: ['references/hero.png'], sheet: 'shots/icons.jpg', items: [{ path: 'coin.png', prompt: 'a coin' }] },
+    })
+    expect(made.isError, text(made)).toBeFalsy()
+    expect(text(made)).toContain(`Picture: ${join(game, 'shots', 'icons.jpg')} (`)
+    expect(await readFile(join(game, 'icons', 'coin.png'))).toEqual(api.image.data)
+    expect(api.requests.map(request => (request.body.images as unknown[]).length)).toEqual([1])
+  }, TIMEOUT)
+
+  it('completes a path under another name, and keeps the files of a call in the project that it writes to', async () => {
+    const { client, api, work } = await connected()
+    const [game, other] = [join(work, 'game'), join(work, 'other')]
+    for (const project of [game, other]) {
+      await mkdir(project, { recursive: true })
+      await writeFile(join(project, 'project.godot'), '')
+    }
+    await writeFile(join(other, 'hero.png'), await solidImage(16, 16))
+    const made = await client.callTool({
+      name: 'image_generate', arguments: { prompt: 'a coin', output_path: join(game, 'coin.png'), reference_images: [join(other, 'hero.png')], sheet: 'sheets/coin.jpg' },
+    })
+    expect(made.isError, text(made)).toBeFalsy()
+    expect(text(made)).toContain(`Picture: ${join(game, 'sheets', 'coin.jpg')} (`)
+    // The other game's picture shows the style alone, and does not take the coin there.
+    const unclear = await client.callTool({ name: 'image_generate', arguments: { prompt: 'a gem', output_path: 'gem.png', images: [join(other, 'hero.png')] } })
+    expect(text(unclear)).toBe('WASD Engine cannot tell which folder path starts from. Pass its absolute path. Nothing was made.')
+    expect(api.requests).toHaveLength(1)
+  }, TIMEOUT)
+
+  it('makes a set for a call that describes it in an argument that the tool does not have', async () => {
+    const { client, api, work } = await connected()
+    const items = [{ path: 'coin.png', prompt: 'a coin' }, { path: 'gem.png', prompt: 'a gem' }]
+    const made = await client.callTool({ name: 'image_generate', arguments: { folder: join(work, 'icons'), items, description: 'Icons of a fantasy game', output: 'icons' } })
+    expect(made.isError, text(made)).toBeFalsy()
+    expect(api.requests).toHaveLength(2)
+  }, TIMEOUT)
+
+  it('refuses relative paths that start from no known folder, and every call while WASD Engine is signed out', async () => {
     const { client, api, account, work } = await connected()
-    const relative = await client.callTool({ name: 'image_generate', arguments: { prompt: 'a coin', path: 'coin.png' } })
-    expect(relative.isError).toBe(true)
-    expect(text(relative)).toContain('path must be an absolute path. Nothing was made.')
-    const relativeImages = await client.callTool({ name: 'image_generate', arguments: { prompt: 'a coin', path: join(work, 'coin.png'), images: ['hero.png'] } })
-    expect(relativeImages.isError).toBe(true)
-    expect(text(relativeImages)).toContain('images must be absolute paths. Nothing was made.')
-    const relativeItem = await client.callTool({ name: 'image_generate', arguments: { items: [{ path: 'coin.png', prompt: 'a coin' }] } })
-    expect(relativeItem.isError).toBe(true)
-    expect(text(relativeItem)).toContain('items[0].path must be an absolute path when folder is not passed. Nothing was made.')
-    const relativeFolder = await client.callTool({ name: 'image_generate', arguments: { folder: 'icons', items: [{ path: 'coin.png', prompt: 'a coin' }] } })
-    expect(text(relativeFolder)).toContain('folder must be an absolute path. Nothing was made.')
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ prompt: 'a coin', path: 'coin.png' }, 'path starts from. Pass its absolute path.'],
+      [{ prompt: 'a coin', path: join(work, 'coin.png'), images: ['hero.png'] }, 'images[0] starts from. Pass its absolute path.'],
+      [{ items: [{ path: 'coin.png', prompt: 'a coin' }, { path: 'gem.png', prompt: 'a gem' }] }, 'items[0].path and items[1].path start from. Pass absolute paths.'],
+      [{ folder: 'icons', items: [{ path: 'coin.png', prompt: 'a coin' }] }, 'folder starts from. Pass its absolute path.'],
+    ]
+    for (const [args, message] of cases) {
+      const refused = await client.callTool({ name: 'image_generate', arguments: args })
+      expect(refused.isError).toBe(true)
+      expect(text(refused)).toBe(`WASD Engine cannot tell which folder ${message} Nothing was made.`)
+    }
     account.signedIn = false
     const signedOut = await client.callTool({ name: 'image_generate', arguments: { prompt: 'a coin', path: join(work, 'coin.png') } })
     expect(signedOut.isError).toBe(true)
