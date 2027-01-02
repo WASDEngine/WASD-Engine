@@ -26,7 +26,7 @@ kind: "package-group"
 
 | 包 | 提供的能力 |
 |---|---|
-| [`agent-feedback/`](agent-feedback/README.zh.md) | 智能体反馈：每个会话和 MCP 服务器都提供 `feedback_send` 工具，向 WASD Engine 团队发送关于 WASD Engine 的反馈；用量报告统计智能体调用每个游戏工具和用户添加的每个 MCP 服务器的频率，并按代码统计失败的调用；两者都以已登录账号的身份发送到 WASD Engine 网站 |
+| [`agent-feedback/`](agent-feedback/README.zh.md) | 智能体反馈：每个会话和 MCP 服务器都提供 `feedback_send` 工具，向 WASD Engine 团队发送关于 WASD Engine 的反馈；用量报告统计智能体调用每个游戏工具和用户添加的每个 MCP 服务器的频率，按代码统计失败的调用，并列出它们可以使用的引擎和计算机的硬件；两者都以已登录账号的身份发送到 WASD Engine 网站 |
 | [`agent-tasks/`](agent-tasks/README.zh.md) | 交给 WASD Engine 自己的智能体的任务：MCP 服务器的 `agent_send`、`agent_wait` 与 `agent_stop` 工具，已连接的智能体用它们交出任务、取得报告或问题以及停止工作，每个任务在游戏项目中都有自己的会话 |
 | [`app-mcp/`](app-mcp/README.zh.md) | 在 MCP stdio 服务器之后以无界面方式运行应用程序：把工作脚本复制出包外，监管一个 JSON 行协议的工作进程，并向 MCP 管理器注册该服务器；还提供这类服务器的 Config 字段、应用程序查找与工具辅助函数，Blender 包使用它们 |
 | [`art-references/`](art-references/README.zh.md) | 面向智能体与已连接智能体的参考工具：`reference_search` 在网上为智能体即将制作的美术查找参考图像、动画和视频封面，并在一张联系表上编号；`reference_save` 把选中的参考连同来源保存到游戏项目的 `references/` 文件夹，Godot 不会把它纳入游戏；一个系统提示词段落让智能体在制作美术前收集参考，并在参考不一致时询问用户想要哪个方向 |

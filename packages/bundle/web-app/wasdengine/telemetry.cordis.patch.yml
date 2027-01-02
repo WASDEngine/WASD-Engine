@@ -41,7 +41,8 @@
 # Agent feedback (packages/gamedev/agent-feedback): the feedback_send tool of
 # every Session and of the game tools' MCP server, and the usage report of how
 # often agents call WASD Engine's tools, with the MCP servers the user added
-# counted together without their names. Both post to the WASDEngine Platform
+# counted together without their names, of the game engines that agents can use,
+# and of the computer's hardware. Both post to the WASDEngine Platform
 # origin of the account sign-in (deepseek-account's platformOrigin in
 # packages/bundle/base/wasdengine/gateway.cordis.patch.yml) for the signed-in
 # account, and send nothing while signed out. `appVersion` names the app in

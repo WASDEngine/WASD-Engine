@@ -1,5 +1,5 @@
 ---
-description: "What agents tell the WASD Engine team: the feedback_send tool of every Session and of WASD Engine's MCP server, which sends feedback about WASD Engine without the user's home folder, account name, email addresses, or secrets, and the usage report of how often agents call each of WASD Engine's tools, with a few cleaned messages of the calls that failed, and of the game engines they can use, which Settings can turn off, both sent to the WASD Engine site for the signed-in account."
+description: "What agents tell the WASD Engine team: the feedback_send tool of every Session and of WASD Engine's MCP server, which sends feedback about WASD Engine without the user's home folder, account name, email addresses, or secrets, and the usage report of how often agents call each of WASD Engine's tools, with a few cleaned messages of the calls that failed, of the game engines they can use, and of the computer's hardware, which Settings can turn off, both sent to the WASD Engine site for the signed-in account."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The agent feedback plugin lets agents tell the WASD Engine team what gets in their way: `feedback_send`, for Sessions and agents connected through WASD Engine's MCP server, sends a bug, a missing feature, something confusing, or a suggestion. The plugin also counts agents' calls of WASD Engine's tools, with a few messages of failed calls, and of the user's own MCP servers as one unnamed total, and reports them, with the game engines agents can use, unless Settings turns reports off. Both go to the signed-in account's WASD Engine site, without the user's home folder, account name, emails, or secrets.
+The agent feedback plugin lets agents tell the WASD Engine team what gets in their way: `feedback_send`, for Sessions and agents connected through WASD Engine's MCP server, sends a bug, a missing feature, something confusing, or a suggestion. It also counts agents' calls of WASD Engine's tools, with a few messages of failed calls, and of the user's own MCP servers as one unnamed total, and reports them, the usable game engines, and the computer's hardware, unless Settings turns reports off. Both go to the signed-in account's WASD Engine site, without the user's home folder, account name, emails, or secrets.
 
 ## Table of Contents
 
@@ -40,8 +40,9 @@ The Plugins page lists the row as Agent feedback, and its switch turns it off wi
 
 | Field | Default | Meaning |
 |---|---|---|
-| `usageReports` | `true` | Count the agents' MCP tool calls, and report them and the game engines that agents can use; a live field that the Settings switch changes while the app runs: `false` counts nothing, drops the counts held at the next report time, and sends nothing, and `feedback_send` stays |
-| `reportIntervalMs` | `60000` | Time between two usage reports; a report is sent only when calls were counted since the last one, and the game engines only when the site lacks them |
+| `usageReports` | `true` | Count the agents' MCP tool calls, and report them, the game engines that agents can use, and the computer's hardware; a live field that the Settings switch changes while the app runs: `false` counts nothing, drops the counts held at the next report time, and sends nothing, and `feedback_send` stays |
+| `reportIntervalMs` | `60000` | Time between two usage reports; a report is sent only when calls were counted since the last one, the game engines only when the site lacks them, and the hardware only when it is due |
+| `hardwareIntervalMs` | `86400000` | Time after which a sign-in's hardware is reported again, since the free storage changes |
 | `requestTimeoutMs` | `15000` | Time limit of one request to the site |
 | `finalReportTimeoutMs` | `3000` | Time limit of the last usage report, sent as the plugin stops, such as when the app quits |
 | `appVersion` | empty | The app's version, which feedback names; a version the site would refuse is logged and left out |
@@ -65,6 +66,8 @@ A count of a game tool also carries the distinct messages of its failed calls, a
 
 Every `reportIntervalMs` the plugin also looks at the game engines that agents can use, `ctx.gameEngines.usable()`: those the user builds games with that are ready, so a report never names an engine that the user has only for something else. It posts them and the operating system to `POST /api/v1/tool-usage`, in a report apart from the counts, once for each sign-in of a run and again when they changed; the site keeps the last ones for each operating system. A report that the site may take later goes again at the next report time, as counts do, and one that the site refuses, as a site from before this report does, not until the engines change or the app starts again. Without the `gameEngines` service the plugin reports no engines.
 
+For the WASD Engine team's survey of the computers that WASD Engine runs on, the plugin also posts the computer's hardware to `POST /api/v1/tool-usage`, in a report of its own: once for each sign-in of a run, at its first report time, and again `hardwareIntervalMs` after the site took or refused the last one. The report names the operating system and the processor, the graphics processors, the bytes of memory, and the size and free bytes of the disk that holds the user's home folder, all as the operating system tells them ([`src/hardware.ts`](src/hardware.ts)), and the installation's random id, which every sign-in tells the site, so that the site can tell an account's computers apart; without that id the plugin reports no hardware. The graphics processors come from `system_profiler` on macOS and from PowerShell's `Win32_VideoController` on Windows, the one with the most memory of its own first and without the virtual displays of drivers and remote desktops, and are asked for once per run. On macOS the free bytes include what macOS frees by itself once it is needed, as Finder counts them, which `osascript` asks. These programs open no window and have 20 seconds each; the report leaves out what one did not tell, and the site keeps what it knew of that.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -73,7 +76,7 @@ Every `reportIntervalMs` the plugin also looks at the game engines that agents c
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Requests go to the origin of `getPlatformSession()`, the account sign-in's `platformOrigin`, never follow redirects, and end after `requestTimeoutMs`. A usage report's body is `{ calls: [{ connected, agent, agent_title, custom, server, server_title, tool, calls, errors, failures, failure_messages }] }`, where `failures` maps codes to counts, such as `{ "SCRIPT_ERROR": 2, "other": 1 }`, and is empty for a count without failures, and `failure_messages` lists the messages, such as `[{ "code": "SCRIPT_ERROR", "message": "NameError: name 'player' is not defined", "count": 2 }]`. A report of the game engines is `{ calls: [], engines: { platform, installed } }`, with the operating system as Node names it and the engines' ids, such as `{ "platform": "darwin", "installed": ["godot"] }`. A sign-in is told apart by a SHA-256 fingerprint of the site's origin and the account token, which is never sent or logged. Reports never overlap: each waits for the one before it, so the last report as the plugin stops first ends the report on its way, whose counts come back, and then sends them all. The timer and the last report run in a fiber that injects `deepseekAccount` and reads the sign-in through that injected service: as a dependent of the sign-in, the fiber stops before the sign-in does when the whole Host stops, and the injected service still answers during its teardown, when `ctx.get()` no longer finds it.
+Requests go to the origin of `getPlatformSession()`, the account sign-in's `platformOrigin`, never follow redirects, and end after `requestTimeoutMs`. A usage report's body is `{ calls: [{ connected, agent, agent_title, custom, server, server_title, tool, calls, errors, failures, failure_messages }] }`, where `failures` maps codes to counts, such as `{ "SCRIPT_ERROR": 2, "other": 1 }`, and is empty for a count without failures, and `failure_messages` lists the messages, such as `[{ "code": "SCRIPT_ERROR", "message": "NameError: name 'player' is not defined", "count": 2 }]`. A report of the game engines is `{ calls: [], engines: { platform, installed } }`, with the operating system as Node names it and the engines' ids, such as `{ "platform": "darwin", "installed": ["godot"] }`. A report of the hardware is `{ calls: [], hardware: { platform, computer, cpu, gpus, memory_bytes, storage_bytes, storage_free_bytes } }`, such as `{ "platform": "darwin", "computer": "8f14e45f-ceea-467f-a8d5-2f1f0c6a4b1e", "cpu": "Apple M4", "gpus": ["Apple M4"], "memory_bytes": 17179869184, "storage_bytes": 494384795648, "storage_free_bytes": 212300000000 }`, without the members that the operating system did not tell. A sign-in is told apart by a SHA-256 fingerprint of the site's origin and the account token, which is never sent or logged. Reports never overlap: each waits for the one before it, so the last report as the plugin stops first ends the report on its way, whose counts come back, and then sends them all. The timer and the last report run in a fiber that injects `deepseekAccount` and reads the sign-in through that injected service: as a dependent of the sign-in, the fiber stops before the sign-in does when the whole Host stops, and the injected service still answers during its teardown, when `ctx.get()` no longer finds it.
 
 | File | Role |
 |---|---|
@@ -83,6 +86,9 @@ Requests go to the origin of `getPlatformSession()`, the account sign-in's `plat
 | [`src/mcp.ts`](src/mcp.ts) | The tool for connected agents, its offered schema, and the provider's instructions |
 | [`src/usage.ts`](src/usage.ts) | Which calls count, and the counts between two reports with the sign-in they belong to |
 | [`src/engines.ts`](src/engines.ts) | When the site needs the game engines that agents can use |
+| [`src/hardware.ts`](src/hardware.ts) | What the computer is made of, as its operating system tells it |
+| [`src/hardware-report.ts`](src/hardware-report.ts) | When the computer's hardware is due |
+| [`src/timed-report.ts`](src/timed-report.ts) | Sends the reports of the engines and the hardware, each one try at a time |
 | [`src/failures.ts`](src/failures.ts) | The closed list of failure codes a report names, and `other` for any other failure |
 | [`src/messages.ts`](src/messages.ts) | What a failed call's message loses before a report carries it, and where a long one is cut |
 | [`src/scrub.ts`](src/scrub.ts) | What feedback and failure messages lose before they are sent |
@@ -145,6 +151,7 @@ These limits define what the plugin offers; they are current package constraints
 - **Cancellation as the server sees it** — a connected agent's call counts as cancelled only when the server's call ended because its signal aborted; a client on a 2025 revision cancels with a notification that reaches no running call ([game-mcp](../game-mcp/README.md#known-limitations-and-deferred-work)), so such a call runs on and counts by how it ends, unless its request closes first.
 - **`other` for uncoded failures** — a failure that its tool reports without a code from the list, such as a plain `Error`, a check of the tool's own arguments that is not `INVALID_ARGS`, or the input check by which the MCP SDK of the Blender server refuses arguments, counts as `other`; a code reaches the report only after the tool raises it and `src/failures.ts` and the site list it.
 - **Pattern-based cleaning** — feedback and failure messages lose the home folder, the account name, email addresses, and secrets in the forms `src/scrub.ts` knows; another personal detail, such as a real name, the computer's name, or another account's name outside the path of its home folder, or a secret in another form stays in feedback unless the agent leaves it out, as the tool's description asks, and stays in a failure message, which may also quote the game's files and code.
+- **Graphics processors as the system lists them** — Windows tells a card's memory in 32 bits, so of two cards with 4 GB or more each, either may come first; on Linux the report names none.
 - **Generic conversation rows** — the Web UI shows the tool call in the generic tool row.
 
 <a id="dev-note"></a>
@@ -153,6 +160,6 @@ These limits define what the plugin offers; they are current package constraints
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The site validates every name against its own patterns and refuses a whole report with one invalid entry, so the report sends only names the harness itself produces: provider ids, the ids of the game engines, the fixed `added-mcp-servers` and `all-tools` of the user's own servers, the game MCP server's client ids, and `wasd-engine`.
+The site validates every name against its own patterns and refuses a whole report with one invalid entry, so the report sends only names the harness itself produces: provider ids, the ids of the game engines, the fixed `added-mcp-servers` and `all-tools` of the user's own servers, the game MCP server's client ids, and `wasd-engine`. Only the names of the processor and the graphics processors come from the operating system; the site takes any text for them and cuts long ones.
 
 </details>

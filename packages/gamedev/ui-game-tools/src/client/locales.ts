@@ -48,7 +48,7 @@ export const en = {
   aiModelMissing: 'Its plugin is off or failed to start. See Plugins → Game tools.',
   aiModelsFailed: 'Your choice could not be saved. Try again.',
   usageReportsTitle: 'Send tool usage reports',
-  usageReportsDescription: 'Sends WASD Engine, for your account, how often agents use its tools and the error messages of failed calls, which may quote your game’s code, without your home folder, account name, email addresses, or secrets. Tools of MCP servers you added are counted together, without their names or messages. Also sends this computer’s operating system and the game engines agents can use on it.',
+  usageReportsDescription: 'Sends WASD Engine, for your account, how often agents use its tools and the error messages of failed calls, which may quote your game’s code, without your home folder, account name, email addresses, or secrets. Tools of MCP servers you added are counted together, without their names or messages. Also sends this computer’s operating system, processor, graphics card, memory, and storage, and the game engines agents can use on it.',
   usageReportsSaved: 'Usage reports setting saved',
   usageReportsFailed: 'Could not save the usage reports setting',
 } satisfies Record<string, string>
@@ -107,7 +107,7 @@ export const zh = {
   aiModelMissing: '其插件已关闭或启动失败。请查看“插件 → 游戏工具”。',
   aiModelsFailed: '无法保存你的选择，请重试。',
   usageReportsTitle: '发送工具使用报告',
-  usageReportsDescription: '为你的账户向 WASD Engine 发送智能体使用其工具的次数，以及失败调用的错误消息（可能引用你的游戏代码），不含你的主文件夹、账户名、电子邮件地址或机密。你添加的 MCP 服务器的工具合并计数，不含其名称或消息。还会发送这台电脑的操作系统，以及智能体可以在上面使用的游戏引擎。',
+  usageReportsDescription: '为你的账户向 WASD Engine 发送智能体使用其工具的次数，以及失败调用的错误消息（可能引用你的游戏代码），不含你的主文件夹、账户名、电子邮件地址或机密。你添加的 MCP 服务器的工具合并计数，不含其名称或消息。还会发送这台电脑的操作系统、处理器、显卡、内存和存储空间，以及智能体可以在上面使用的游戏引擎。',
   usageReportsSaved: '使用报告设置已保存',
   usageReportsFailed: '无法保存使用报告设置',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -156,7 +156,7 @@ export const ja = {
   aiModelMissing: 'プラグインがオフになっているか、起動に失敗しました。「プラグイン → ゲームツール」を確認してください。',
   aiModelsFailed: '選択を保存できませんでした。もう一度お試しください。',
   usageReportsTitle: 'ツールの利用レポートを送信',
-  usageReportsDescription: 'エージェントが WASD Engine のツールを使った回数と、失敗した呼び出しのエラーメッセージ（ゲームのコードを含む場合があります）を、あなたのアカウントについて WASD Engine に送信します。ホームフォルダー、アカウント名、メールアドレス、秘密情報は除きます。追加した MCP サーバーのツールは、名前やメッセージを含めずにまとめて数えます。このパソコンの OS と、エージェントがこのパソコンで使えるゲームエンジンも送信します。',
+  usageReportsDescription: 'エージェントが WASD Engine のツールを使った回数と、失敗した呼び出しのエラーメッセージ（ゲームのコードを含む場合があります）を、あなたのアカウントについて WASD Engine に送信します。ホームフォルダー、アカウント名、メールアドレス、秘密情報は除きます。追加した MCP サーバーのツールは、名前やメッセージを含めずにまとめて数えます。このパソコンの OS、プロセッサー、グラフィックカード、メモリ、ストレージと、エージェントがこのパソコンで使えるゲームエンジンも送信します。',
   usageReportsSaved: '利用レポートの設定を保存しました',
   usageReportsFailed: '利用レポートの設定を保存できませんでした',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -205,7 +205,7 @@ export const es = {
   aiModelMissing: 'Su complemento está desactivado o no se pudo iniciar. Consulte Complementos → Herramientas de juego.',
   aiModelsFailed: 'No se pudo guardar su elección. Inténtelo de nuevo.',
   usageReportsTitle: 'Enviar informes de uso de las herramientas',
-  usageReportsDescription: 'Envía a WASD Engine, para su cuenta, cuántas veces usan los agentes sus herramientas y los mensajes de error de las llamadas que fallaron, que pueden citar el código de su juego, sin su carpeta personal, nombre de cuenta, direcciones de correo electrónico ni secretos. Las herramientas de los servidores MCP que añadió se cuentan juntas, sin sus nombres ni mensajes. También envía el sistema operativo de este ordenador y los motores de juegos que los agentes pueden usar en él.',
+  usageReportsDescription: 'Envía a WASD Engine, para su cuenta, cuántas veces usan los agentes sus herramientas y los mensajes de error de las llamadas que fallaron, que pueden citar el código de su juego, sin su carpeta personal, nombre de cuenta, direcciones de correo electrónico ni secretos. Las herramientas de los servidores MCP que añadió se cuentan juntas, sin sus nombres ni mensajes. También envía el sistema operativo, el procesador, la tarjeta gráfica, la memoria y el almacenamiento de este ordenador, y los motores de juegos que los agentes pueden usar en él.',
   usageReportsSaved: 'Ajuste de los informes de uso guardado',
   usageReportsFailed: 'No se pudo guardar el ajuste de los informes de uso',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -254,7 +254,7 @@ export const fr = {
   aiModelMissing: 'Son plugin est désactivé ou n’a pas pu démarrer. Consultez Plugins → Outils de jeu.',
   aiModelsFailed: 'Votre choix n’a pas pu être enregistré. Réessayez.',
   usageReportsTitle: 'Envoyer les rapports d’utilisation des outils',
-  usageReportsDescription: 'Envoie à WASD Engine, pour votre compte, le nombre de fois où les agents utilisent ses outils et les messages d’erreur des appels qui ont échoué, qui peuvent citer le code de votre jeu, sans votre dossier personnel, votre nom de compte, vos adresses e-mail ni vos secrets. Les outils des serveurs MCP que vous avez ajoutés sont comptés ensemble, sans leurs noms ni leurs messages. Envoie aussi le système d’exploitation de cet ordinateur et les moteurs de jeu que les agents peuvent y utiliser.',
+  usageReportsDescription: 'Envoie à WASD Engine, pour votre compte, le nombre de fois où les agents utilisent ses outils et les messages d’erreur des appels qui ont échoué, qui peuvent citer le code de votre jeu, sans votre dossier personnel, votre nom de compte, vos adresses e-mail ni vos secrets. Les outils des serveurs MCP que vous avez ajoutés sont comptés ensemble, sans leurs noms ni leurs messages. Envoie aussi le système d’exploitation, le processeur, la carte graphique, la mémoire et le stockage de cet ordinateur, et les moteurs de jeu que les agents peuvent y utiliser.',
   usageReportsSaved: 'Réglage des rapports d’utilisation enregistré',
   usageReportsFailed: 'Impossible d’enregistrer le réglage des rapports d’utilisation',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -303,7 +303,7 @@ export const de = {
   aiModelMissing: 'Das Plugin dafür ist ausgeschaltet oder konnte nicht starten. Siehe Plugins → Spielwerkzeuge.',
   aiModelsFailed: 'Ihre Auswahl konnte nicht gespeichert werden. Versuchen Sie es erneut.',
   usageReportsTitle: 'Berichte zur Werkzeugnutzung senden',
-  usageReportsDescription: 'Sendet WASD Engine für Ihr Konto, wie oft Agenten seine Werkzeuge verwenden, und die Fehlermeldungen fehlgeschlagener Aufrufe, die den Code Ihres Spiels zitieren können, ohne Ihren Benutzerordner, Kontonamen, E-Mail-Adressen oder Geheimnisse. Werkzeuge von MCP-Servern, die Sie hinzugefügt haben, werden gemeinsam und ohne ihre Namen oder Meldungen gezählt. Sendet außerdem das Betriebssystem dieses Computers und die Spiel-Engines, die Agenten darauf verwenden können.',
+  usageReportsDescription: 'Sendet WASD Engine für Ihr Konto, wie oft Agenten seine Werkzeuge verwenden, und die Fehlermeldungen fehlgeschlagener Aufrufe, die den Code Ihres Spiels zitieren können, ohne Ihren Benutzerordner, Kontonamen, E-Mail-Adressen oder Geheimnisse. Werkzeuge von MCP-Servern, die Sie hinzugefügt haben, werden gemeinsam und ohne ihre Namen oder Meldungen gezählt. Sendet außerdem Betriebssystem, Prozessor, Grafikkarte, Arbeitsspeicher und Speicherplatz dieses Computers und die Spiel-Engines, die Agenten darauf verwenden können.',
   usageReportsSaved: 'Einstellung für Nutzungsberichte gespeichert',
   usageReportsFailed: 'Die Einstellung für Nutzungsberichte konnte nicht gespeichert werden',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -352,7 +352,7 @@ export const ru = {
   aiModelMissing: 'Её плагин выключен или не запустился. Откройте «Плагины» → «Игровые инструменты».',
   aiModelsFailed: 'Не удалось сохранить выбор. Попробуйте ещё раз.',
   usageReportsTitle: 'Отправлять отчёты об использовании инструментов',
-  usageReportsDescription: 'Отправляет в WASD Engine для вашего аккаунта, сколько раз агенты используют его инструменты, и сообщения об ошибках неудачных вызовов, которые могут цитировать код вашей игры, без вашей домашней папки, имени учётной записи, адресов электронной почты и секретов. Инструменты добавленных вами MCP-серверов считаются вместе, без их названий и сообщений. Также отправляет операционную систему этого компьютера и игровые движки, которые агенты могут на нём использовать.',
+  usageReportsDescription: 'Отправляет в WASD Engine для вашего аккаунта, сколько раз агенты используют его инструменты, и сообщения об ошибках неудачных вызовов, которые могут цитировать код вашей игры, без вашей домашней папки, имени учётной записи, адресов электронной почты и секретов. Инструменты добавленных вами MCP-серверов считаются вместе, без их названий и сообщений. Также отправляет операционную систему, процессор, видеокарту, память и хранилище этого компьютера и игровые движки, которые агенты могут на нём использовать.',
   usageReportsSaved: 'Настройка отчётов об использовании сохранена',
   usageReportsFailed: 'Не удалось сохранить настройку отчётов об использовании',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -401,7 +401,7 @@ export const pt = {
   aiModelMissing: 'O plug-in dele está desativado ou não pôde ser iniciado. Consulte Plug-ins → Ferramentas de jogo.',
   aiModelsFailed: 'Não foi possível salvar sua escolha. Tente de novo.',
   usageReportsTitle: 'Enviar relatórios de uso das ferramentas',
-  usageReportsDescription: 'Envia ao WASD Engine, para a sua conta, quantas vezes os agentes usam as ferramentas dele e as mensagens de erro das chamadas que falharam, que podem citar o código do seu jogo, sem a sua pasta pessoal, nome de conta, endereços de e-mail ou segredos. As ferramentas dos servidores MCP que você adicionou são contadas juntas, sem os nomes nem as mensagens. Também envia o sistema operacional deste computador e os motores de jogo que os agentes podem usar nele.',
+  usageReportsDescription: 'Envia ao WASD Engine, para a sua conta, quantas vezes os agentes usam as ferramentas dele e as mensagens de erro das chamadas que falharam, que podem citar o código do seu jogo, sem a sua pasta pessoal, nome de conta, endereços de e-mail ou segredos. As ferramentas dos servidores MCP que você adicionou são contadas juntas, sem os nomes nem as mensagens. Também envia o sistema operacional, o processador, a placa de vídeo, a memória e o armazenamento deste computador, e os motores de jogo que os agentes podem usar nele.',
   usageReportsSaved: 'Configuração dos relatórios de uso salva',
   usageReportsFailed: 'Não foi possível salvar a configuração dos relatórios de uso',
 } satisfies Record<GameToolsLocaleKey, string>
